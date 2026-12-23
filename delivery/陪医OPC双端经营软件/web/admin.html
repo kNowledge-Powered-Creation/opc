@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 订单状态实时同步</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+<style>
+  :root { --ink:#1b1b1b; --muted:#777; --line:#e6e6e6; --brand:#1f7a5c; --warn:#b07400; --err:#a12c2c; --ok:#1f7a5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; color:var(--ink); background:#f5f6f5; font-size:14px; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  .conn { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; background:#bbb; }
+  .dot.open { background:#2f9e6a; } .dot.reconnecting,.dot.connecting { background:#e0a400; }
+  main { display:grid; grid-template-columns: 1.2fr 1fr; gap:16px; padding:16px 20px 40px; align-items:start; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  h2 { font-size:14px; margin:0 0 10px; font-weight:600; display:flex; align-items:center; gap:8px; }
+  h2 small { font-weight:400; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:500; background:#fafafa; }
+  tr.row-new td { background:#eef8f2; transition: background 1.6s; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; border:1px solid #d6d6d6; color:#555; white-space:nowrap; }
+  .pill.CREATED { background:#fff4e0; border-color:#f0d9a8; color:#8a5a00; }
+  .pill.ASSIGNED { background:#e8f0ff; border-color:#b9cdf5; color:#24457e; }
+  .pill.ACCEPTED { background:#eef6ff; border-color:#bcd7f0; color:#1c5a8a; }
+  .pill.IN_SERVICE { background:#e7f7ef; border-color:#a9dcbf; color:#14603f; }
+  .pill.COMPLETED { background:#f2eefc; border-color:#d3c8f0; color:#4c3a86; }
+  .pill.PAID { background:#f7f0e4; border-color:#e2cfa8; color:#7a5300; }
+  .pill.SETTLED { background:#e9e9e9; border-color:#ccc; color:#444; }
+  .pill.CANCELLED { background:#fbecec; border-color:#eec6c6; color:#8e2b2b; }
+  button { font: inherit; border:1px solid #c9c9c9; background:#fff; padding:5px 10px; border-radius:6px; cursor:pointer; margin:2px 4px 2px 0; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button[disabled] { opacity:.55; cursor:progress; }
+  button.risk { border-color:#e0b4b4; color:#a12c2c; }
+  .notice { margin:10px 0; padding:10px 12px; border-radius:8px; border:1px solid; font-size:13px; }
+  .notice.success { background:#e8f6ef; border-color:#b6e0cb; color:var(--ok); }
+  .notice.warning { background:#fff6e0; border-color:#f0dca8; color:var(--warn); }
+  .notice.error { background:#fdeaea; border-color:#f2c4c4; color:var(--err); }
+  .notice .ticket { font-family: ui-monospace,Menlo,monospace; font-size:12px; color:#555; margin-top:4px; }
+  .feed { list-style:none; margin:0; padding:0; max-height:62vh; overflow:auto; }
+  .feed li { padding:9px 0; border-bottom:1px dashed var(--line); font-size:13px; }
+  .feed li .t { color:var(--muted); font-size:12px; font-family: ui-monospace,Menlo,monospace; }
+  .feed li.flash { animation: flash 1.4s; }
+  @keyframes flash { from { background:#dff3e8; } to { background:transparent; } }
+  .muted { color:var(--muted); font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  input, select { width:100%; font:inherit; padding:6px 8px; border:1px solid #cfcfcf; border-radius:6px; }
+  .empty { color:var(--muted); padding:24px 0; text-align:center; }
+  .zoom-ok { outline:2px solid #2f9e6a; outline-offset:1px; transition: outline-color 1.2s; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:20; }
+  .modal.open { display:flex; }
+  .modal .box { background:#fff; border-radius:10px; padding:18px 20px; width:420px; }
+  .modal .box h3 { margin:0 0 12px; font-size:15px; }
+  .modal .box .row2 { margin-bottom:10px; }
+  .modal .box .actions { text-align:right; margin-top:8px; }
+  /* 过程留痕：节点条 + 完成度 + 过程时间线 */
+  .bar { display:flex; gap:9px; flex-wrap:wrap; margin:2px 0 10px; }
+  .bar .kpi { flex:1 1 110px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#fbfcfb; }
+  .bar .kpi b { display:block; font-size:17px; font-weight:600; }
+  .bar .kpi span { font-size:12px; color:var(--muted); }
+  .pct { height:6px; border-radius:3px; background:#eceeec; overflow:hidden; margin-top:6px; }
+  .pct i { display:block; height:100%; background:#2f9e6a; width:0; transition: width .4s; }
+  .nodes { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .nodes .n { font-size:12px; border:1px dashed #cfcfcf; border-radius:12px; padding:2px 9px; color:#888; }
+  .nodes .n.done { border-style:solid; border-color:#a9dcbf; background:#e7f7ef; color:#14603f; }
+  .nodes .n.req { font-weight:600; }
+  .tl { list-style:none; margin:6px 0 0; padding:0; }
+  .tl li { position:relative; padding:0 0 12px 18px; border-left:1px solid #e2e5e2; margin-left:4px; }
+  .tl li:last-child { border-left-color:transparent; }
+  .tl li::before { content:''; position:absolute; left:-5px; top:2px; width:9px; height:9px; border-radius:50%; background:#cfd4cf; }
+  .tl li.done::before { background:#2f9e6a; }
+  .tl li .t { font-family: ui-monospace,Menlo,monospace; font-size:12px; color:var(--muted); }
+  .tl li .c { margin-top:2px; white-space:pre-wrap; }
+  .tl li .gap { color:#b07400; font-size:12px; }
+  .detail { border-top:1px solid var(--line); margin-top:22px; padding-top:14px; }
+  .detail[hidden] { display:none; }
+  .rowlink { color:#1f7a5c; cursor:pointer; text-decoration:underline dotted; }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<header>
+  <h1>订单台</h1>
+  <span class="muted">订单 · 派单 · 收款 · 结清（与小程序读写同一数据源）</span>
+  <a href="#records" id="navRecords" style="color:#1f7a5c;text-decoration:none;font-size:13px;">过程留痕台账</a>
+  <span class="conn"><span id="connDot" class="dot"></span><span id="connText" style="display:none;">连接中</span></span>
+</header>
+
+<main>
+  <section>
+    <h2>订单台 <small>状态变更即时同步到陪诊员端与客户端</small></h2>
+    <div class="grid2" style="margin-bottom:12px;">
+      <div><label>营收口径</label><span class="muted">按次结算 · 单均实收锚点 240 元 · 交通通讯 22 元/单</span></div>
+      <div style="text-align:right;"><span class="muted" id="todayStat">已结清：—</span></div>
+    </div>
+    <table>
+      <thead><tr><th>单号</th><th>就诊时间</th><th>客户 / 院区</th><th>陪诊员</th><th>状态</th><th>应收</th><th>操作</th></tr></thead>
+      <tbody id="orders"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+    </table>
+
+    <h2 style="margin-top:22px;">代客建单</h2>
+    <div class="grid2">
+      <div><label>客户姓名</label><input id="fName" value="李建国"></div>
+      <div><label>联系电话</label><input id="fPhone" value="13600005510"></div>
+      <div><label>就诊时间</label><input id="fAt" type="datetime-local"></div>
+      <div><label>服务品项</label><select id="fItem"></select></div>
+    </div>
+    <div style="margin-top:10px;"><button class="primary" id="btnCreate">建单并落库</button> <span class="muted">建单后两端即时可见；陪诊员确认接单后客户收到「已接单」</span></div>
+  </section>
+
+  <section id="records" style="grid-column:1 / -1;">
+    <h2>陪诊过程留痕 <small>按订单聚合回传 · 到院 / 就诊 / 检查 / 取药等节点时间与内容 · 与订单一一对应</small></h2>
+    <div class="bar" id="recKpi">
+      <div class="kpi"><b id="kOrders">—</b><span>有记录订单</span></div>
+      <div class="kpi"><b id="kRecords">—</b><span>过程记录条数</span></div>
+      <div class="kpi"><b id="kDone">—</b><span>过程完成订单</span></div>
+      <div class="kpi"><b id="kProgress">—</b><span>进行中订单</span></div>
+      <div class="kpi"><b id="kOrphan">—</b><span>无订单归属记录</span></div>
+    </div>
+    <div class="nodes" id="recNodes"></div>
+    <table style="margin-top:10px;">
+      <thead><tr><th>单号</th><th>客户 / 院区</th><th>陪诊员</th><th>订单状态</th><th>过程完成度</th><th>最近留痕</th><th>操作</th></tr></thead>
+      <tbody id="recRows"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+    </table>
+
+    <div class="detail" id="recDetail" hidden>
+      <h2 id="recDetailTitle">过程时间线</h2>
+      <div class="pct" style="max-width:320px;"><i id="recDetailPct" style="width:0"></i></div>
+      <div class="muted" id="recDetailMeta" style="margin-top:6px;"></div>
+      <ul class="tl" id="recTimeline"></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>动作回执 <small>成功 / 未对平 / 失败均给出明确结果与落库凭据</small></h2>
+    <div id="notice" class="notice" style="display:none;"></div>
+    <h2 style="margin-top:18px;">事件流 <small>本端收到的每条状态变更</small></h2>
+    <ul id="feed" class="feed"><li class="empty">暂无事件</li></ul>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="mTitle"></h3>
+    <div id="mFields"></div>
+    <div class="actions">
+      <button id="mCancel">取消</button>
+      <button class="primary" id="mOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<script src="/ui.js"></script>
+<script src="./stream.js"></script>
+<script>
+// 后端与页面同进程托管时 BASE 留空；分域部署时改为 https 业务域名
+const BASE = /^https?:$/.test(location.protocol) ? '' : 'http://127.0.0.1:8787';
+// 会话令牌：登录后台后由账号服务签发并写入 localStorage（与其余视图页同一键）
+const TOKEN = localStorage.getItem('opc_token') || '';
+// 会话校验与导航（页面脚本在独立上下文里单独联调时不带 UI 库，此时跳过导航）
+if (typeof UI !== 'undefined') {
+  if (UI.requireLogin()) UI.renderNav(document.getElementById('top'), 'orders');
+}
+
+const api = (m, p, body) => fetch(BASE + p, {
+  method: m,
+  headers: Object.assign({ Authorization: 'Bearer ' + TOKEN }, body ? { 'Content-Type': 'application/json' } : {}),
+  body: body ? JSON.stringify(body) : undefined,
+}).then(async (r) => {
+  const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+  return { status: r.status, ok: r.ok, body: j };
+});
+
+const STATUS_LABEL = { CREATED:'已下单', ASSIGNED:'已派单', ACCEPTED:'已接单', IN_SERVICE:'陪诊中', COMPLETED:'已完成', PAID:'已收款', SETTLED:'已结清', CANCELLED:'已取消' };
+const yuan = (c) => (Number(c) / 100).toFixed(2);
+const fmt = (iso) => { const d = new Date(iso); const p = (n) => String(n).padStart(2,'0'); return `${d.getMonth()+1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const actionId = () => 'W-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8);
+
+let meta = { items: [], escorts: [] };
+let feedCount = 0;
+
+function showNotice(n, extra) {
+  const box = document.getElementById('notice');
+  box.style.display = 'block';
+  box.className = 'notice ' + (n.tone || 'error');
+  box.innerHTML = '';
+  const line = document.createElement('div');
+  line.textContent = (n.tone === 'success' ? '✔ ' : n.tone === 'warning' ? '⚠ ' : '✖ ') + n.text;
+  box.appendChild(line);
+  if (n.ticket) {
+    const t = document.createElement('div');
+    t.className = 'ticket';
+    t.textContent = '数据落库凭据 ' + n.ticket + (n.eventId ? ' · 事件 ' + n.eventId : '') + (extra || '');
+    box.appendChild(t);
+  }
+}
+
+async function loadMeta() {
+  const r = await api('GET', '/api/meta');
+  if (!r.ok) { showNotice({ tone: 'error', text: '加载价目失败：' + (r.body.error || r.status) }); return; }
+  meta = r.body;
+  const sel = document.getElementById('fItem');
+  sel.innerHTML = meta.items.map((i) => `<option value="${i.code}">${i.name} ¥${i.price}</option>`).join('');
+  const at = document.getElementById('fAt');
+  const d = new Date(Date.now() + 36 * 3600 * 1000); d.setMinutes(0, 0, 0);
+  at.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+async function loadOrders(markId) {
+  const r = await api('GET', '/api/orders');
+  if (!r.ok) return;
+  const tbody = document.getElementById('orders');
+  // 清空旧行后逐行重新绑定（事件回调随行一起重建，不依赖 innerHTML 批量替换）
+  tbody.innerHTML = '';
+  if (!r.body.orders.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无订单</td></tr>';
+  }
+  for (const o of r.body.orders) {
+    const tr = document.createElement('tr');
+    if (o.id === markId) tr.className = 'row-new';
+    tr.dataset.id = o.id;
+    tr.innerHTML = `
+      <td><b>${o.data.orderNo}</b><div class="muted">v${o.version} · ${o.data.channel || ''}</div></td>
+      <td>${fmt(o.data.appointmentAt)}</td>
+      <td>${o.data.customerName}<div class="muted">${o.data.hospital || '—'}</div></td>
+      <td>${o.data.escortName || '—'}</td>
+      <td><span class="pill ${o.status}">${o.statusLabel}</span><div class="muted" style="font-size:11px;">${fmt(o.updatedAt)}</div></td>
+      <td>¥${yuan(o.data.charges.subtotal)}${o.data.payment ? `<div class="muted">实收 ¥${yuan(o.data.payment.paid)}</div>` : ''}</td>
+      <td></td>`;
+    // 动作按钮：按服务端下发的动作菜单逐个渲染，挂在末列单元格上
+    const cell = tr.lastElementChild;
+    (o.actions || []).forEach((a) => {
+      const btn = document.createElement('button');
+      btn.textContent = a.label;
+      if (a.risk) btn.className = 'risk';
+      btn.onclick = () => runAction(a.id, o);
+      cell.appendChild(btn);
+    });
+    tbody.appendChild(tr);
+  }
+  const settled = r.body.orders.filter((o) => o.status === 'SETTLED');
+  document.getElementById('todayStat').textContent = `已结清 ${settled.length} 单 · 实收合计 ¥${yuan(settled.reduce((s, o) => s + (o.data.payment ? o.data.payment.paid : 0), 0))}`;
+}
+
+/** 弹窗收集动作载荷（替代浏览器 prompt，保证提示与按钮一致） */
+function ask(title, fields) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('modal');
+    const box = document.getElementById('mFields');
+    document.getElementById('mTitle').textContent = title;
+    box.innerHTML = fields.map((f) => `<div class="row2"><label>${f.label}</label>${
+      f.type === 'select' ? `<select id="fld_${f.name}">${f.options.map((o) => `<option value="${o.value}">${o.text}</option>`).join('')}</select>`
+        : `<input id="fld_${f.name}" type="${f.type || 'text'}" value="${f.value == null ? '' : f.value}">`
+    }</div>`).join('');
+    modal.classList.add('open');
+    const done = (ok) => {
+      modal.classList.remove('open');
+      document.getElementById('mOk').onclick = null;
+      document.getElementById('mCancel').onclick = null;
+      if (!ok) return resolve(null);
+      const out = {};
+      fields.forEach((f) => { const el = document.getElementById('fld_' + f.name); out[f.name] = el ? el.value : undefined; });
+      resolve(out);
+    };
+    document.getElementById('mOk').onclick = () => done(true);
+    document.getElementById('mCancel').onclick = () => done(false);
+  });
+}
+
+async function runAction(action, order) {
+  const payload = {};
+  if (action === 'dispatch') {
+    const pick = await ask('指派陪诊员', [{
+      name: 'escortId', label: '选择陪诊员', type: 'select',
+      options: meta.escorts.map((e) => ({ value: e.id, text: `${e.id} ${e.name}${e.certified ? '' : '（未持证，不可派单）'}` })),
+    }]);
+    if (!pick) return;
+    payload.escortId = pick.escortId;
+  }
+  if (action === 'settle') {
+    const v = await ask(`登记收款（应收 ¥${yuan(order.data.charges.subtotal)}）`, [
+      { name: 'paidAmount', label: '实收金额（元）', value: yuan(order.data.charges.subtotal) },
+      { name: 'payMethod', label: '收款方式', type: 'select', options: [
+        { value: '微信', text: '微信' }, { value: '支付宝', text: '支付宝' }, { value: '线下转账', text: '线下转账' }, { value: '现金', text: '现金' },
+      ] },
+    ]);
+    if (!v) return;
+    payload.paidAmount = Number(v.paidAmount);
+    payload.payMethod = v.payMethod;
+  }
+  if (action === 'cancel') {
+    const v = await ask('取消订单（取消后不可恢复，取消单不计入收入）', [{ name: 'cancelReason', label: '取消原因' }]);
+    if (!v) return;
+    payload.cancelReason = v.cancelReason || '经营者取消';
+  }
+  document.querySelectorAll('#orders button').forEach((b) => { b.disabled = true; });
+  const r = await api('POST', '/api/actions', { actionId: actionId(), action, orderId: order.id, version: order.version, payload });
+  if (r.ok) {
+    showNotice(r.body.notice);
+    loadOrders(order.id);
+  } else {
+    showNotice(r.body.notice || { tone: 'error', text: r.body.error || '操作失败' });
+    loadOrders();
+  }
+}
+
+document.getElementById('btnCreate').onclick = async () => {
+  const payload = {
+    customerName: document.getElementById('fName').value.trim(),
+    customerPhone: document.getElementById('fPhone').value.trim(),
+    appointmentAt: new Date(document.getElementById('fAt').value).toISOString(),
+    hospital: '市第一人民医院',
+    items: [{ code: document.getElementById('fItem').value, qty: 1 }],
+    channel: '社区渠道',
+  };
+  const r = await api('POST', '/api/actions', { actionId: actionId(), action: 'dispatch', payload });
+  if (r.ok) { showNotice(r.body.notice); loadOrders(r.body.order.id); }
+  else showNotice(r.body.notice || { tone: 'error', text: r.body.error || '建单失败' });
+};
+
+// ---------------- 陪诊过程留痕 ----------------
+const RECORD_STATE_CLASS = { READY: '', IN_PROGRESS: 'warning', DONE: 'success' };
+
+function pctBar(p) {
+  return `<div class="pct"><i style="width:${Number(p) || 0}%"></i></div>`;
+}
+
+function renderNodeChips(nodes, doneNodes) {
+  const done = new Set(doneNodes || []);
+  return (nodes || []).map((n) => `<span class="n${n.required ? ' req' : ''}${done.has(n.nodeType) ? ' done' : ''}" title="${n.hint || ''}">${n.label}</span>`).join('');
+}
+
+async function loadRecords(markOrderId) {
+  const r = await api('GET', '/api/records');
+  if (!r.ok) return;
+  const data = r.body;
+  document.getElementById('kOrders').textContent = data.totals.ordersWithRecords;
+  document.getElementById('kRecords').textContent = data.totals.records;
+  document.getElementById('kDone').textContent = data.totals.done;
+  document.getElementById('kProgress').textContent = data.totals.inProgress;
+  const ok = document.getElementById('kOrphan');
+  ok.textContent = data.totals.orphanRecords + data.totals.unattachedRecords;
+  ok.style.color = ok.textContent === '0' ? '' : '#a12c2c';
+  ok.title = ok.textContent === '0' ? '每条过程记录都能对应到订单' : '存在无订单归属的过程记录，需核查数据';
+
+  const nodes = (data.aggregate && data.aggregate.byNode) || {};
+  document.getElementById('recNodes').innerHTML = Object.keys(nodes)
+    .map((k) => `<span class="n${nodes[k].count ? ' done' : ''}${nodes[k].required ? ' req' : ''}">${nodes[k].label}${nodes[k].required ? '*' : ''} ${nodes[k].count}</span>`)
+    .join('');
+
+  const tbody = document.getElementById('recRows');
+  if (!data.rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无过程记录（陪诊员到院签到后自动生成节点）</td></tr>';
+    return;
+  }
+  tbody.innerHTML = '';
+  for (const row of data.rows) {
+    const tr = document.createElement('tr');
+    if (row.orderId === markOrderId) tr.className = 'row-new';
+    tr.innerHTML = `
+      <td><b>${row.orderNo}</b><div class="muted">${row.progress.recordedNodes}/${row.progress.nodeTotal} 节点</div></td>
+      <td>${row.customerName || '—'}</td>
+      <td>${row.escortName || '—'}</td>
+      <td><span class="pill ${row.orderStatus}">${row.orderStatusLabel}</span></td>
+      <td>${row.progress.percent}% <span class="muted">${row.progress.stateLabel}</span>${pctBar(row.progress.percent)}</td>
+      <td class="muted">${row.lastRecordedAt ? fmt(row.lastRecordedAt) : '—'}</td>
+      <td><span class="rowlink" data-detail="${row.orderId}">查看过程</span></td>`;
+    tbody.appendChild(tr);
+  }
+  tbody.querySelectorAll('[data-detail]').forEach((el) => {
+    el.onclick = () => loadRecordDetail(el.getAttribute('data-detail'));
+  });
+  if (markOrderId) loadRecordDetail(markOrderId);
+}
+
+async function loadRecordDetail(orderId) {
+  const r = await api('GET', '/api/orders/' + orderId + '/records');
+  const box = document.getElementById('recDetail');
+  if (!r.ok) { box.hidden = true; return; }
+  const d = r.body;
+  box.hidden = false;
+  document.getElementById('recDetailTitle').textContent = `过程时间线 · ${d.orderNo}（${d.orderStatusLabel}）`;
+  document.getElementById('recDetailPct').style.width = d.progress.percent + '%';
+  document.getElementById('recDetailMeta').textContent =
+    `过程完成度 ${d.progress.percent}%（必录 ${d.progress.requiredDone}/${d.progress.requiredTotal}）· 当前 ${d.progress.stateLabel}` +
+    (d.progress.missing.length ? ` · 待补：${d.progress.missing.map((m) => m.label).join('、')}` : ' · 必录节点已齐');
+  const ul = document.getElementById('recTimeline');
+  ul.innerHTML = '';
+  for (const n of d.timeline) {
+    const li = document.createElement('li');
+    if (n.done) li.className = 'done';
+    const t = document.createElement('div');
+    t.className = 't';
+    t.textContent = (n.occurredAt ? fmt(n.occurredAt) : '未记录') + (n.required ? ' · 必录' : '');
+    li.appendChild(t);
+    const h = document.createElement('div');
+    h.innerHTML = `<b>${n.label}</b>${n.done ? ` <span class="muted">· ${n.operatorLabel || ''}${n.source === 'order-transition' ? '（订单流转自动留痕）' : ''}</span>` : ''}`;
+    li.appendChild(h);
+    const c = document.createElement('div');
+    c.className = 'c';
+    if (n.done) {
+      c.textContent = n.content || '（无文字留痕）';
+      if (n.photos.length) {
+        const ph = document.createElement('div');
+        ph.className = 'gap';
+        ph.textContent = `现场照片 ${n.photos.length} 张`;
+        li.appendChild(c);
+        li.appendChild(ph);
+        ul.appendChild(li);
+        continue;
+      }
+      if (n.location) {
+        const loc = document.createElement('div');
+        loc.className = 'gap';
+        loc.textContent = `定位 ${n.location.latitude.toFixed(4)}, ${n.location.longitude.toFixed(4)}`;
+        li.appendChild(c);
+        li.appendChild(loc);
+        ul.appendChild(li);
+        continue;
+      }
+    } else {
+      c.className = 'gap';
+      c.textContent = n.required ? `待补录：${n.hint}` : `未发生（${n.hint}）`;
+    }
+    li.appendChild(c);
+    ul.appendChild(li);
+  }
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function pushFeed(ev) {
+  const ul = document.getElementById('feed');
+  if (feedCount === 0) ul.innerHTML = '';
+  feedCount += 1;
+  const li = document.createElement('li');
+  li.className = 'flash';
+  const t = document.createElement('span'); t.className = 't'; t.textContent = new Date(ev.timestamp).toLocaleTimeString();
+  li.appendChild(t);
+  li.appendChild(document.createTextNode(' ' + (STATUS_LABEL[ev.newStatus] || ev.newStatus) + ' · ' + (ev.summary || '')));
+  ul.prepend(li);
+  if (ul.children.length > 120) ul.lastElementChild.remove();
+}
+
+const stream = typeof EventStreamClient === 'function' ? new EventStreamClient({
+  base: BASE,
+  token: TOKEN,
+  onState(s) {
+    document.getElementById('connDot').className = 'dot ' + s.state;
+    document.getElementById('connText').textContent =
+      s.state === 'open' ? '实时同步中' : s.state === 'reconnecting' ? `重连中（${s.attempt}）` : s.state === 'closed' ? '已断开' : '连接中';
+  },
+  onEvent(ev) {
+    pushFeed(ev);
+    if (ev.type === 'visit_recorded') { loadRecords(ev.orderId); return; }
+    loadOrders(ev.orderId);
+    const row = document.querySelector('[data-id="' + ev.orderId + '"]');
+    if (row) {
+      row.classList.add('zoom-ok');
+      row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      setTimeout(() => row.classList.remove('zoom-ok'), 1300);
+    }
+  },
+  onReset() { loadOrders(); },
+}) : { open() {}, attempt: 0 };
+
+// 首屏：价目先加载（按钮与建单表单依赖它），再并发拉订单与过程台账，最后建立事件流
+loadMeta()
+  .catch((e) => { showNotice({ tone: 'error', text: '价目加载失败：' + ((e && e.message) || e) }); return null; })
+  .then(() => {
+    loadOrders().catch(() => {});
+    loadRecords().catch(() => {});
+    stream.open();
+  });
+document.getElementById('navRecords').onclick = (e) => { e.preventDefault(); loadRecords(); document.getElementById('records').scrollIntoView({ behavior: 'smooth' }); };
+window.addEventListener('online', () => { stream.attempt = 0; stream.open(); });
+</script>
+</body>
+</html>

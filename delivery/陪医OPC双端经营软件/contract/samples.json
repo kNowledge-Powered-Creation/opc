@@ -1,0 +1,41 @@
+{
+  "order": {
+    "entity": "order",
+    "id": "0f7c2b4e-6a1d-4f3b-9c2e-1a5b7d8e9f01",
+    "version": 6,
+    "updatedAt": "2026-12-20T13:05:00+08:00",
+    "state": "PAID",
+    "path": ["CREATED", "ASSIGNED", "ACCEPTED", "IN_SERVICE", "COMPLETED", "PAID"],
+    "orderNo": "OD-20261217-001",
+    "customerId": "C01",
+    "customerName": "张桂兰",
+    "customerPhone": "135****0086",
+    "appointmentAt": "2026-12-20T09:00:00+08:00",
+    "hospital": "市第一人民医院",
+    "items": [{ "code": "HALF_DAY", "qty": 1 }, { "code": "COMM_RECORD", "qty": 1 }],
+    "charges": {
+      "lines": [
+        { "kind": "service", "code": "HALF_DAY", "name": "院内陪同·半天（4 小时）", "qty": 1, "unit": "单", "unitPrice": 26000, "amount": 26000 },
+        { "kind": "service", "code": "COMM_RECORD", "name": "医患沟通协助与医嘱记录", "qty": 1, "unit": "单", "unitPrice": 6000, "amount": 6000 },
+        { "kind": "transport", "code": "TRANSPORT", "name": "交通与通讯", "qty": 1, "unit": "单", "unitPrice": 2200, "amount": 2200 }
+      ],
+      "subtotal": 34200
+    },
+    "escortId": "E01",
+    "escortName": "王丽",
+    "channel": "社区渠道",
+    "payment": { "receivable": 34200, "paid": 34200, "payMethod": "微信", "paidAt": "2026-12-20T13:05:00+08:00" },
+    "summary": "已陪同完成抽血与 B 超，医嘱：两周后复查",
+    "patient": { "name": "张桂兰", "phone": "135****0086", "phoneRaw": "13500000086", "idCardRaw": "3101**********1234" },
+    "payer": { "type": "child", "name": "张小某", "contact": "139****7712", "contactRaw": "13900007712" },
+    "assignee": { "name": "王丽", "certNo": "PXZ-2026-0912", "costRate": 0.3 },
+    "timeline": [
+      { "seq": 1, "version": 1, "status": "CREATED", "action": "create", "label": "客户下单", "by": "customer", "byUid": "C01", "at": "2026-12-17T08:00:00+08:00" },
+      { "seq": 2, "version": 2, "status": "ASSIGNED", "action": "dispatch", "label": "指派陪诊员", "by": "opc", "byUid": "opc_demo", "at": "2026-12-17T09:00:00+08:00" },
+      { "seq": 3, "version": 3, "status": "ACCEPTED", "action": "accept", "label": "确认接单", "by": "escort", "byUid": "E01", "at": "2026-12-17T09:10:00+08:00" },
+      { "seq": 4, "version": 4, "status": "IN_SERVICE", "action": "start", "label": "到院签到·开始陪诊", "by": "escort", "byUid": "E01", "at": "2026-12-20T09:02:00+08:00" },
+      { "seq": 5, "version": 5, "status": "COMPLETED", "action": "complete", "label": "结束陪诊", "by": "escort", "byUid": "E01", "at": "2026-12-20T12:40:00+08:00" },
+      { "seq": 6, "version": 6, "status": "PAID", "action": "settle", "label": "登记收款 342.00 元（对平）", "by": "opc", "byUid": "opc_demo", "at": "2026-12-20T13:05:00+08:00" }
+    ]
+  }
+}

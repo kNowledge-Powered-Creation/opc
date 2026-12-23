@@ -1,0 +1,18 @@
+view { padding: 0 24rpx; }
+.card { background: #fff; border-radius: 16rpx; padding: 24rpx; margin: 20rpx 0; box-shadow: 0 2rpx 8rpx rgba(0,0,0,.05); }
+.tip { padding: 16rpx 20rpx; border-radius: 12rpx; margin: 16rpx 0; font-size: 26rpx; }
+.tip.success { background: #e8f6ef; color: #1f7a5c; }
+.tip.warning { background: #fff6e0; color: #8a5a00; }
+.tip.error { background: #fdeaea; color: #a12c2c; }
+.hint { color: #888; font-size: 24rpx; margin-top: 8rpx; }
+.btn { margin-top: 16rpx; background: #1f7a5c; color: #fff; border-radius: 12rpx; }
+.btn.secondary { background: #f0f0f0; color: #333; }
+.btn.risk { background: #fff; color: #a12c2c; border: 1rpx solid #e0b4b4; }
+.btn.pending { opacity: .6; }
+.badge { background: #1f7a5c; color: #fff; border-radius: 20rpx; padding: 2rpx 14rpx; font-size: 22rpx; margin-left: 8rpx; }
+.dot { display: inline-block; width: 14rpx; height: 14rpx; border-radius: 50%; margin-right: 10rpx; }
+.dot.open { background: #2f9e6a; }
+.dot.connecting, .dot.reconnecting { background: #e0a400; }
+.dot.closed { background: #bbb; }
+.row { display: flex; justify-content: space-between; align-items: center; }
+.order-card.settled { opacity: .75; }

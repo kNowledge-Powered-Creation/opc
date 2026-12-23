@@ -1,0 +1,32 @@
+{
+  "name": "opc-peiyi-business-suite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "陪医 OPC 双端业务经营服务软件（Web 管理后台 + 微信小程序）：双端功能与权限规则契约、获客与推广登记、订单派单与生命周期追溯、陪诊留痕、结算收费与账目对平、账目审计、经营总览聚合、故障隔离与恢复、批量执行台。零外部依赖（Node ≥ 18 直接运行）",
+  "main": "backend/src/index.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node backend/src/index.js --port 8787 --data ./var",
+    "build": "node tools/build-check.js",
+    "test": "node tools/run-all.js",
+    "test:contract": "node tools/check-contract.js",
+    "test:contract-exec": "node tools/check-contract-exec.js",
+    "test:auth": "node tools/smoke-auth.js",
+    "test:backend": "node tools/smoke-backend.js",
+    "test:channel": "node tools/smoke-ws-restart.js",
+    "test:pricing": "node tools/smoke-pricing.js",
+    "test:settlement": "node tools/smoke-settlement.js",
+    "test:settlement-ui": "node tools/check-settlement-ui.js",
+    "test:records": "node tools/smoke-records.js",
+    "test:records-ui": "node tools/check-records-ui.js",
+    "test:records-mini": "node tools/check-miniprogram-records.js",
+    "test:lifecycle": "node tools/check-lifecycle.js",
+    "test:audit": "node tools/smoke-audit.js",
+    "test:ledger-ui": "node tools/check-ledger-ui.js",
+    "test:integration": "node tools/check-integration.js",
+    "test:views-ui": "node tools/check-views-ui.js",
+    "test:miniprogram": "node tools/check-miniprogram-app.js",
+    "test:overview": "node tools/check-overview-consistency.js",
+    "test:resilience": "node tools/smoke-resilience.js"
+  }
+}

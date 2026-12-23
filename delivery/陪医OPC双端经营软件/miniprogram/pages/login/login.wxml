@@ -1,0 +1,10 @@
+<view>
+  <view class="card" style="margin-top:40rpx;">
+    <view style="font-weight:600;margin-bottom:16rpx;">登录</view>
+    <view class="hint">陪诊员与客户使用同一入口登录，登录后只看到与自己相关的订单及其可执行动作。</view>
+    <input class="input" data-field="username" placeholder="账号" bindinput="onInput" value="{{username}}" />
+    <input class="input" data-field="password" placeholder="密码" password bindinput="onInput" value="{{password}}" />
+    <view wx:if="{{error}}" class="tip error">{{error}}</view>
+    <button class="btn" bindtap="submit" disabled="{{busy}}">{{busy ? '登录中…' : '登录'}}</button>
+  </view>
+</view>

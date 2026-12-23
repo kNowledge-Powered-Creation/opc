@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 经营总览</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="wrap">
+  <div class="notice" id="notice"></div>
+
+  <section class="card">
+    <h2 class="sec">经营总览 <small>21 项指标按统一口径由单一装配计算，与订单台 / 结算台 / 数据统计 / 小程序摘要同值</small>
+      <span class="sp">
+        <button data-period="today">今日</button>
+        <button data-period="7d">近 7 天</button>
+        <button data-period="30d" class="primary">近 30 天</button>
+        <button data-period="90d">近 90 天</button>
+        <button id="btnRefresh">刷新</button>
+      </span>
+    </h2>
+    <div class="muted" id="rangeHint" style="margin-bottom:10px;">—</div>
+    <div class="kpis" id="kpis"><div class="kpi"><div class="k">加载中…</div><div class="v">—</div></div></div>
+  </section>
+  <section>
+    <h2>页面构成 <small>四段式：经营卡片 → 转化漏斗 → 今日待办 → 账目对平；每段都点得进对应视图</small></h2>
+    <img src="/overview-layout.png" alt="经营总览页面构成" style="width:100%;max-width:1100px;border:1px solid #e6e6e6;border-radius:8px;">
+  </section>
+
+  <div class="split">
+    <section class="card">
+      <h2 class="sec">经营转化漏斗 <small>下单 → 派单 → 陪诊完成 → 收款 → 结清</small></h2>
+      <div class="funnel" id="funnel"></div>
+    </section>
+    <section class="card">
+      <h2 class="sec">今日待办 <small>点开直达对应视图</small></h2>
+      <table class="grid" id="todo"><tbody id="todoBody"></tbody></table>
+    </section>
+  </div>
+
+  <div class="split">
+    <section class="card">
+      <h2 class="sec">账目与对平 <small>应收 − 实收 − 在办未收 必须为 0</small></h2>
+      <table class="grid"><tbody id="balance"></tbody></table>
+    </section>
+    <section class="card">
+      <h2 class="sec">口径自检 <small>逐日之和 = 合计、维度合计 = 合计</small></h2>
+      <div id="check"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2 class="sec">指标全表 <small>每个数字都标注口径，页面不重算</small></h2>
+    <table class="grid">
+      <thead><tr><th style="width:180px;">指标</th><th style="width:90px;">取值</th><th>口径</th></tr></thead>
+      <tbody id="metrics"></tbody>
+    </table>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script>
+if (UI.requireLogin()) {
+  UI.renderNav(document.getElementById('top'), 'overview');
+  const state = { period: '30d' };
+
+  function showNotice(tone, text) {
+    const box = document.getElementById('notice');
+    box.className = 'notice on ' + tone;
+    box.textContent = text;
+  }
+
+  function renderMetrics(list) {
+    const body = document.getElementById('metrics');
+    body.innerHTML = list.map((m) => `
+      <tr>
+        <td>${UI.esc(m.label)}</td>
+        <td class="num"><b>${m.value === null ? '—' : m.value}</b> <span class="muted">${UI.esc(m.unit)}</span></td>
+        <td class="muted">${UI.esc(m.hint)}</td>
+      </tr>`).join('');
+  }
+
+  function renderCards(list) {
+    const kpis = document.getElementById('kpis');
+    kpis.innerHTML = list.slice(0, 12).map((m, i) => {
+      const warn = /差额|未平|取消/.test(m.label) && Number(m.value) > 0;
+      const cls = warn ? 'warn' : (i < 6 ? 'ok' : '');
+      return `<div class="kpi"><div class="k">${UI.esc(m.label)}</div><div class="v ${cls}">${m.value === null ? '—' : m.value}<small class="muted" style="font-size:12px;font-weight:400;"> ${UI.esc(m.unit)}</small></div><div class="h">${UI.esc(m.hint)}</div></div>`;
+    }).join('');
+  }
+
+  function renderFunnel(steps) {
+    const max = Math.max.apply(null, steps.map((s) => s.count).concat([1]));
+    document.getElementById('funnel').innerHTML = steps.map((s) => `
+      <div class="f">
+        <div class="b" style="height:${Math.max(10, Math.round((s.count / max) * 120))}px;"></div>
+        <div class="l">${UI.esc(s.label)}</div>
+        <div class="n">${s.count}</div>
+        <div class="muted">${s.ofOrders === null ? '—' : Math.round(s.ofOrders * 1000) / 10 + '%'}</div>
+      </div>`).join('');
+  }
+
+  function renderTodo(todo, balance) {
+    const rows = [
+      { label: '待派单', count: todo.pendingDispatch, href: '/orders', hint: '新单需指派持证陪诊员' },
+      { label: '待结算收款', count: todo.awaitSettle, href: '/settlement', hint: '已完单未登记收款' },
+      { label: '差额未对平', count: todo.unbalanced, href: '/settlement', hint: '应收 ≠ 实收，逐单处理' },
+      { label: '待跟进线索', count: todo.followup, href: '/leads', hint: '获客线索未联系' },
+    ];
+    document.getElementById('todoBody').innerHTML = rows.map((r) => `
+      <tr><td><a href="${r.href}" style="color:var(--brand);">${UI.esc(r.label)}</a><div class="muted">${UI.esc(r.hint)}</div></td>
+      <td class="num" style="font-size:18px;font-weight:600;">${r.count}</td></tr>`).join('');
+    document.getElementById('balance').innerHTML = [
+      ['应收合计', UI.yuan(balance.receivable) + ' 元'],
+      ['实收合计', UI.yuan(balance.income) + ' 元'],
+      ['在办未收', UI.yuan(balance.outstanding) + ' 元'],
+      ['已收未结', UI.yuan(balance.unpaidAfterPaid) + ' 元'],
+      ['对平结论', balance.balanced ? '<b style="color:var(--ok)">已对平（应收 − 实收 − 在办未收 = 0）</b>' : '<b style="color:var(--err)">存在差额，请到结算页处理</b>'],
+    ].map((r) => `<tr><td style="width:140px;" class="muted">${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+  }
+
+  function renderCheck(c) {
+    const rows = []
+      .concat(c.stages.map((r) => ({ label: '环节汇总 · ' + r.label, ok: r.equal, note: `${r.stats}（总览）对 ${r.stage}（该环节）` })))
+      .concat(c.daily.map((r) => ({ label: '逐日之和 · ' + r.label, ok: r.equal, note: `合计 ${r.total} = 逐日和 ${r.sumOfDaily}` })))
+      .concat(c.dimensions.map((r) => ({ label: '维度合计 · ' + r.label, ok: r.equal, note: r.skipped ? '无渠道查看权限，已跳过' : `实收 ${UI.yuan(r.income)} 元 / 单量 ${r.orderCount}` })));
+    document.getElementById('check').innerHTML = `
+      <div class="muted" style="margin-bottom:8px;">对平单 ${c.counts.balancedOrders} · 差额单 ${c.counts.unbalancedOrders} · 过程留痕完成 ${c.counts.visitDone}/${c.counts.visitTotal}</div>
+      <table class="grid"><tbody>${rows.map((r) => `<tr><td>${UI.esc(r.label)}</td><td class="muted">${UI.esc(r.note)}</td><td style="width:60px;"><span class="pill ${r.ok ? 'OK' : 'DIFF'}">${r.ok ? '一致' : '不一致'}</span></td></tr>`).join('')}</tbody></table>
+      <div style="margin-top:8px;">总判定：<span class="pill ${c.allEqual ? 'OK' : 'DIFF'}">${c.allEqual ? '全部一致' : '存在不一致'}</span></div>`;
+  }
+
+  async function load() {
+    const r = await UI.api('GET', '/api/overview?period=' + state.period);
+    if (!r.ok || !r.body.ok) { showNotice('error', (r.body && r.body.error) || '加载失败'); return; }
+    // 空数据也要把结构渲染出来（0 单的日子同样要看得见「下单 0 / 结清 0」）
+    const d = r.body;
+    document.getElementById('rangeHint').textContent = `统计区间 ${d.range.from} ~ ${d.range.to}（${d.range.days} 天）· 生成于 ${UI.fmt(d.updatedAt)}`;
+    renderCards(d.metrics);
+    renderFunnel(d.funnel);
+    renderTodo(d.todo, d.balance);
+    renderCheck(d.check);
+    renderMetrics(d.metrics);
+  }
+
+  document.querySelectorAll('[data-period]').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('[data-period]').forEach((x) => x.classList.remove('primary'));
+      b.classList.add('primary');
+      state.period = b.getAttribute('data-period');
+      load();
+    };
+  });
+  document.getElementById('btnRefresh').onclick = load;
+  load();
+}
+</script>
+</body>
+</html>

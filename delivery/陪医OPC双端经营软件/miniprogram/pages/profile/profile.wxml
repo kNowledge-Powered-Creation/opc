@@ -1,0 +1,73 @@
+<view>
+  <view class="row" style="margin-top:20rpx;">
+    <text class="hint" bindtap="back">‹ 返回订单</text>
+    <text wx:if="{{profile && !editing}}" class="hint" bindtap="startEdit">编辑资料</text>
+  </view>
+
+  <view wx:if="{{error}}" class="tip error">{{error}}</view>
+
+  <view wx:if="{{profile}}" class="card">
+    <view class="row"><text style="font-weight:600">{{profile.name}}</text><text class="badge">{{stateLabel}}</text></view>
+    <view class="hint">档案编号 {{profile.id}} · v{{profile.version}}</view>
+    <view class="hint">就诊人 {{profile.patientName}}（{{profile.relation}}）· {{profile.patientGender}} · 行动能力 {{profile.mobility}}</view>
+    <view class="hint">常去医院 {{profile.hospitals || '—'}}</view>
+    <view class="hint">获客渠道 {{profile.channel}}</view>
+    <view class="hint">累计 {{profile.stats.total}} 单 · 已完成 {{profile.stats.completed}} · 在途 {{profile.stats.inFlight}}</view>
+    <view class="hint">实收 ¥{{profile.stats.paidYuan}} · 欠收 ¥{{profile.stats.outstandingYuan}}</view>
+    <view class="hint">最近更新 {{profile.updatedText}}</view>
+  </view>
+
+  <view wx:if="{{profile && editing}}" class="card">
+    <view style="font-weight:600;margin-bottom:12rpx;">修改本人资料</view>
+    <text class="hint">联系电话</text>
+    <input class="input" style="border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;margin-bottom:12rpx;" data-field="phone" bindinput="onDraft" value="{{draft.phone}}" />
+    <text class="hint">常住区域</text>
+    <input class="input" style="border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;margin-bottom:12rpx;" data-field="address" bindinput="onDraft" value="{{draft.address}}" />
+    <text class="hint">常去医院（多个用、分隔）</text>
+    <input class="input" style="border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;margin-bottom:12rpx;" data-field="hospitals" bindinput="onDraft" value="{{draft.hospitals}}" />
+    <text class="hint">慢病与用药注意</text>
+    <input class="input" style="border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;margin-bottom:12rpx;" data-field="chronic" bindinput="onDraft" value="{{draft.chronic}}" />
+    <text class="hint">服务备注</text>
+    <input class="input" style="border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;margin-bottom:12rpx;" data-field="note" bindinput="onDraft" value="{{draft.note}}" />
+    <view class="row">
+      <button size="mini" class="btn secondary" bindtap="cancelEdit">取消</button>
+      <button size="mini" class="btn {{busy?'pending':''}}" bindtap="save">{{busy ? '保存中…' : '保存'}}</button>
+    </view>
+    <view class="hint">就诊人证件号、就诊人电话与协议价率由经营者后台维护，此处不显示。</view>
+  </view>
+
+  <view wx:if="{{profile && !editing}}" class="card">
+    <view class="row"><text style="font-weight:600">联系与备注</text></view>
+    <view class="hint">联系电话 {{profile.phone}}</view>
+    <view class="hint">常住区域 {{profile.address || '—'}}</view>
+    <view class="hint">慢病与用药 {{profile.chronic || '—'}}</view>
+    <view class="hint">服务备注 {{profile.note || '—'}}</view>
+    <view class="hint">结算方式 {{profile.payMode}}</view>
+  </view>
+
+  <view class="card">
+    <view style="font-weight:600;">历史订单</view>
+    <view wx:for="{{orders}}" wx:key="id" class="row" style="margin-top:12rpx;border-bottom:1rpx solid #f0f0f0;padding-bottom:10rpx;">
+      <view>
+        <text>{{item.orderNo}}</text>
+        <view class="hint">{{item.appointmentText}} · {{item.hospital}}</view>
+      </view>
+      <view style="text-align:right;">
+        <text class="badge">{{item.statusLabel}}</text>
+        <view class="hint">应收 ¥{{item.receivableText}} · 实收 ¥{{item.paidText}}</view>
+      </view>
+    </view>
+    <view wx:if="{{!orders.length}}" class="hint">尚无订单</view>
+  </view>
+
+  <view class="card">
+    <view style="font-weight:600;">陪诊记录关联</view>
+    <view wx:for="{{visits}}" wx:key="orderId" style="margin-top:12rpx;border-bottom:1rpx solid #f0f0f0;padding-bottom:10rpx;">
+      <view class="row"><text>{{item.orderNo}}</text><text class="hint">完成度 {{item.percent}}% · {{item.stateText}}</text></view>
+      <view class="hint">{{item.doneText}} · {{item.missingText}}</view>
+    </view>
+    <view wx:if="{{!visits.length}}" class="hint">尚无陪诊过程记录（陪诊员到院签到后自动生成）</view>
+  </view>
+
+  <view wx:if="{{loaded && !profile && !error}}" class="card hint" style="text-align:center;padding:60rpx 0;">尚未建立档案，请联系经营者登记</view>
+</view>

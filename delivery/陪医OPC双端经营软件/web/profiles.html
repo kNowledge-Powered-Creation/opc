@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 客户档案</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="wrap">
+  <div class="notice" id="notice"></div>
+
+  <section class="card">
+    <h2 class="sec">客户档案 <small>基本档案 + 历史订单 + 陪诊记录关联：后两块按订单编号实时派生，不另存第二份账</small>
+      <span class="sp">
+        <input id="q" placeholder="搜姓名 / 电话 / 就诊人 / 渠道" style="width:230px;">
+        <button class="primary" id="btnSearch">查询</button>
+        <button id="btnNew">新建档案</button>
+      </span>
+    </h2>
+    <div class="row" style="margin-bottom:10px;">
+      <div class="tabs" id="stateTabs"></div>
+      <span class="muted" id="overview" style="margin-left:auto;"></span>
+    </div>
+    <table class="grid">
+      <thead><tr><th>档案编号</th><th>客户 / 就诊人</th><th>联系</th><th>渠道</th><th>状态</th><th class="num">单量</th><th class="num">实收</th><th class="num">欠收</th><th>最近更新</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="9" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card" id="detailCard" hidden>
+    <h2 class="sec" id="detailTitle">档案详情</h2>
+    <div class="split">
+      <div>
+        <div class="kv" id="kv"></div>
+        <div style="margin-top:12px;"><button id="btnEdit">编辑档案</button></div>
+      </div>
+      <div>
+        <h2 class="sec" style="font-size:13px;">历史订单 <small id="ordersMeta"></small></h2>
+        <table class="grid"><thead><tr><th>单号</th><th>就诊时间</th><th>状态</th><th class="num">应收</th><th class="num">实收</th></tr></thead><tbody id="orders"></tbody></table>
+      </div>
+    </div>
+    <h2 class="sec" style="font-size:13px;margin-top:16px;">陪诊记录关联 <small>节点留痕与过程完成度（与小程序同源）</small></h2>
+    <table class="grid"><thead><tr><th>单号</th><th>陪诊员</th><th>过程完成度</th><th>已留痕节点</th><th>待补</th></tr></thead><tbody id="visits"></tbody></table>
+    <div id="visitDetail"></div>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="mTitle">新建档案</h3>
+    <div id="mFields"></div>
+    <div class="actions"><button id="mCancel">取消</button><button class="primary" id="mOk">保存</button></div>
+  </div>
+</div>
+
+<script src="/ui.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+if (UI.requireLogin()) {
+  UI.renderNav($('top'), 'profiles');
+  let state = { q: '', filter: 'ALL', rows: [], detail: null, fields: null };
+
+  function notice(tone, text) { const b = $('notice'); b.className = 'notice on ' + tone; b.textContent = text; }
+
+  function renderTabs(states, overview) {
+    const labels = { ALL: '全部', LEAD: '已登记', FIRST_ORDER: '首单进行中', ACTIVE: '在服务', DORMANT: '沉默客户' };
+    $('stateTabs').innerHTML = Object.keys(labels).map((k) => `<button data-s="${k}" class="${state.filter === k ? 'on' : ''}">${labels[k]}</button>`).join('');
+    document.querySelectorAll('#stateTabs button').forEach((b) => { b.onclick = () => { state.filter = b.getAttribute('data-s'); load(); }; });
+    if (overview) {
+      $('overview').textContent = `合计 ${overview.total} 份 · 已登记 ${overview.LEAD} · 首单进行中 ${overview.FIRST_ORDER} · 在服务 ${overview.ACTIVE} · 沉默 ${overview.DORMANT}`;
+    }
+  }
+
+  async function load() {
+    const ov = await UI.api('GET', '/api/profiles/overview');
+    const r = await UI.api('GET', '/api/profiles?state=' + state.filter + '&q=' + encodeURIComponent(state.q));
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '加载失败'); return; }
+    state.rows = r.body.rows;
+    renderTabs(r.body.states, ov.ok ? ov.body : null);
+    const tb = $('rows');
+    if (!state.rows.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">暂无档案：客户首次下单会自动建档，也可点「新建档案」手工登记</td></tr>'; return; }
+    tb.innerHTML = state.rows.map((p) => `
+      <tr data-id="${p.id}">
+        <td><b>${UI.esc(p.id)}</b><div class="muted">v${p.version}</div></td>
+        <td>${UI.esc(p.name)}<div class="muted">就诊人 ${UI.esc(p.patientName)} · 关系 ${UI.esc(p.relation || '—')}</div></td>
+        <td>${UI.esc(p.phone)}</td>
+        <td>${UI.esc(p.channel || '—')}</td>
+        <td><span class="pill ${p.state}">${UI.esc(p.stateLabel)}</span></td>
+        <td class="num">${p.stats.total}</td>
+        <td class="num">${p.stats.paidYuan.toFixed(2)}</td>
+        <td class="num">${p.stats.outstandingYuan > 0 ? '<b style="color:var(--err)">' + p.stats.outstandingYuan.toFixed(2) + '</b>' : p.stats.outstandingYuan.toFixed(2)}</td>
+        <td class="muted">${UI.fmt(p.updatedAt)}</td>
+      </tr>`).join('');
+    tb.querySelectorAll('tr[data-id]').forEach((tr) => { tr.onclick = () => window.__profileRowClick(tr); });
+  }
+
+  // 行点击入口：供列表行与外部驱动（联调脚本）共用同一函数
+  window.__profileRowClick = (el) => openProfile(el.getAttribute('data-id'));
+  window.__leadAction = (action, id, name) => act(action, id, name);
+
+  async function openProfile(id) {
+    const r = await UI.api('GET', '/api/profiles/' + id);
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '加载失败'); return; }
+    const p = r.body.profile;
+    state.detail = p;
+    state.fields = p.fields;
+    $('detailCard').hidden = false;
+    $('detailTitle').textContent = `档案详情 · ${p.id}（${p.stateLabel}）`;
+    const d = p.data || {};
+    const stats = d.stats || { total: 0, paidYuan: 0, outstandingYuan: 0 };
+    const sent = '（已按角色遮蔽）';
+    const row = (k, v) => `<div class="k">${UI.esc(k)}</div><div>${v === undefined || v === '' ? '—' : UI.esc(v)}</div>`;
+    $('kv').innerHTML = [
+      row('客户姓名', d.name), row('联系电话', d.phone), row('与服务对象关系', d.relation),
+      row('常住区域', d.address), row('获客渠道', d.channel),
+      row('就诊人', d.patientName), row('性别 / 出生年', [d.patientGender, d.patientBirthYear].filter(Boolean).join(' / ')),
+      row('行动能力', d.mobility), row('慢病与用药注意', d.chronic),
+      row('常去医院', (d.hospitals || []).join('、')),
+      row('结算方式', d.payMode),
+      row('档案状态', p.stateLabel + '（由订单事实派生，不可手改）'),
+      row('累计单量 / 实收', `${stats.total} 单 / ${Number(stats.paidYuan).toFixed(2)} 元`),
+      row('欠收', Number(stats.outstandingYuan).toFixed(2) + ' 元'),
+      row('最近结清', d.lastSettledAt ? UI.fmt(d.lastSettledAt) : '—'),
+      row('服务备注', d.note),
+    ].join('');
+    $('ordersMeta').textContent = `共 ${p.linked.ordersTotal} 单，显示最近 ${p.orders.length} 单`;
+    $('orders').innerHTML = p.orders.length ? p.orders.map((o) => `
+      <tr><td><b>${UI.esc(o.orderNo)}</b></td><td>${UI.fmt(o.appointmentAt)}</td><td>${UI.pill(o.state)}</td>
+      <td class="num">${o.receivableYuan.toFixed(2)}</td><td class="num">${o.paidYuan.toFixed(2)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty">尚无订单</td></tr>';
+    $('visits').innerHTML = p.visits.length ? p.visits.map((v, i) => `
+      <tr>
+        <td><b>${UI.esc(v.orderNo)}</b></td><td>${UI.esc(v.escortName || '—')}</td>
+        <td>${v.progress.percent}% <span class="muted">${UI.esc(v.progress.stateLabel)}</span><div class="bar"><i style="width:${v.progress.percent}%"></i></div></td>
+        <td>${v.progress.doneNodes.length} 个</td>
+        <td class="muted">${v.progress.missing.length ? UI.esc(v.progress.missing.map((m) => m.label).join('、')) : '必录已齐'}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="empty">尚无陪诊过程记录（陪诊员到院签到后自动生成）</td></tr>';
+    const first = p.visits[0];
+    $('visitDetail').innerHTML = first ? `<h2 class="sec" style="font-size:13px;margin-top:14px;">最近一次陪诊时间线 · ${UI.esc(first.orderNo)}</h2>
+      <ul class="tl">${first.timeline.map((n) => `<li class="${n.done ? 'done' : ''}"><div class="t">${n.occurredAt ? UI.fmt(n.occurredAt) : '未记录'}${n.required ? ' · 必录' : ''}</div><div><b>${UI.esc(n.label)}</b>${n.done ? ' <span class="muted">' + UI.esc(n.operatorName || '') + (n.source === 'order-transition' ? '（订单流转自动留痕）' : '') + '</span>' : ''}</div><div class="muted">${n.done ? UI.esc(n.content || '（无文字留痕）') : '待补录：' + UI.esc(n.hint || '')}</div></li>`).join('')}</ul>` : '';
+  }
+
+  /** 表单：按契约字段分组渲染（与小程序资料页同一分组、同一字段名） */
+  function openForm(profile) {
+    const fields = state.fields || {};
+    const groups = profile ? profile.fieldGroups : [
+      { key: 'basic', label: '客户联系人', fields: ['name', 'phone', 'relation', 'address', 'channel', 'note'] },
+      { key: 'patient', label: '服务对象（就诊人）', fields: ['patientName', 'patientGender', 'patientBirthYear', 'patientIdCard', 'patientPhone', 'chronic', 'mobility'] },
+      { key: 'service', label: '服务偏好', fields: ['hospitals', 'preferItems'] },
+      { key: 'finance', label: '结算约定', fields: ['payMode', 'priceRate'] },
+    ];
+    const d = profile ? profile.data : {};
+    const input = (f) => {
+      const def = fields[f] || {};
+      const v = d[f] === undefined || d[f] === null ? '' : d[f];
+      if (def.values) {
+        return `<select id="f_${f}">${def.values.map((o) => `<option ${o === v ? 'selected' : ''}>${UI.esc(o)}</option>`).join('')}</select>`;
+      }
+      if (def.list) {
+        return `<input id="f_${f}" value="${UI.esc((v || []).join('、'))}" placeholder="多个用、分隔">`;
+      }
+      return `<input id="f_${f}" type="${def.number ? 'number' : 'text'}" value="${UI.esc(v)}" ${def.required ? 'required' : ''}>`;
+    };
+    $('mTitle').textContent = profile ? `编辑档案 · ${profile.id}` : '新建档案（客户账号需与小程序登录账号一致，保证双端同一份档案）';
+    $('mFields').innerHTML = groups.map((g) => `
+      <div style="margin-bottom:10px;"><div class="muted" style="margin-bottom:6px;">${UI.esc(g.label)}</div>
+      <div class="grid2">${g.fields.map((f) => `<div><label>${UI.esc((fields[f] && fields[f].label) || f)}</label>${input(f)}</div>`).join('')}</div></div>`).join('')
+      + (profile ? '' : '<div><label>客户账号（如 C03）</label><input id="f_accountId" placeholder="选填：留空自动生成档案编号，填客户登录账号可让客户在小程序看到"></div>');
+    $('modal').classList.add('open');
+    $('mOk').onclick = async () => {
+      const payload = {};
+      Object.keys(fields).forEach((f) => {
+        const el = $('f_' + f);
+        if (!el) return;
+        let val = el.value;
+        if (fields[f].list) val = val ? val.split(/[、,，]/).map((x) => x.trim()).filter(Boolean) : [];
+        if (fields[f].number && val !== '') val = Number(val);
+        if (val === '') return;
+        payload[f] = val;
+      });
+      const body = profile
+        ? { profileId: profile.id, version: profile.version, payload }
+        : { payload, profileId: profile === null ? '' : (($('f_accountId') && $('f_accountId').value.trim()) || '') };
+      const url = profile ? `/api/profiles/${profile.id}/update` : '/api/profiles';
+      const r = await UI.api('POST', url, body);
+      if (!r.ok) { notice('error', (r.body && r.body.error) || '保存失败'); return; }
+      $('modal').classList.remove('open');
+      notice('success', profile ? `档案已保存（v${r.body.profile.version}，变更字段 ${r.body.changedFields.join('、')}）` : `档案已创建：${r.body.profile.id}`);
+      load();
+      openProfile(r.body.profile.id);
+    };
+  }
+
+  $('btnNew').onclick = () => openForm(null);
+  $('btnEdit').onclick = () => { if (state.detail) openForm(state.detail); };
+  $('mCancel').onclick = () => $('modal').classList.remove('open');
+  $('btnSearch').onclick = () => { state.q = $('q').value.trim(); load(); };
+  $('q').onkeydown = (e) => { if (e.key === 'Enter') { state.q = $('q').value.trim(); load(); } };
+  // 客户档案详情里字段语义来自服务端，先取一份用于表单标签
+  UI.api('GET', '/api/profiles').then((r) => { if (r.ok) load(); });
+}
+</script>
+</body>
+</html>

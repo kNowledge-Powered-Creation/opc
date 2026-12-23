@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 订单生命周期</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+<style>
+  :root { --ink:#1b1b1b; --muted:#777; --line:#e6e6e6; --brand:#1f7a5c; --warn:#b07400; --err:#a12c2c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; color:var(--ink); background:#f5f6f5; font-size:14px; }
+  .subbar { display:flex; align-items:center; gap:12px; padding:8px 20px; background:#fbfcfb; border-bottom:1px solid var(--line); }
+  main { padding:16px 20px 40px; display:grid; gap:16px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  h2 { font-size:14px; margin:0 0 10px; font-weight:600; display:flex; align-items:center; gap:8px; }
+  h2 small { font-weight:400; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; background:#fafafa; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; border:1px solid #d6d6d6; color:#555; white-space:nowrap; }
+  .pill.CREATED { background:#fff4e0; border-color:#f0d9a8; color:#8a5a00; }
+  .pill.ASSIGNED { background:#e8f0ff; border-color:#b9cdf5; color:#24457e; }
+  .pill.ACCEPTED { background:#eef6ff; border-color:#bcd7f0; color:#1c5a8a; }
+  .pill.IN_SERVICE { background:#e7f7ef; border-color:#a9dcbf; color:#14603f; }
+  .pill.COMPLETED { background:#f2eefc; border-color:#d3c8f0; color:#4c3a86; }
+  .pill.PAID { background:#f7f0e4; border-color:#e2cfa8; color:#7a5300; }
+  .pill.SETTLED { background:#e9e9e9; border-color:#ccc; color:#444; }
+  .pill.CANCELLED { background:#fbecec; border-color:#eec6c6; color:#8e2b2b; }
+  .kpis { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .kpi { flex:1 1 120px; border:1px solid var(--line); border-radius:8px; padding:9px 11px; background:#fbfcfb; }
+  .kpi b { display:block; font-size:18px; font-weight:600; }
+  .kpi span { font-size:12px; color:var(--muted); }
+  .bars { display:grid; gap:6px; margin:6px 0 4px; }
+  .bars .row { display:grid; grid-template-columns:110px 1fr 52px; gap:8px; align-items:center; font-size:12px; }
+  .bars .track { height:10px; background:#eef0ee; border-radius:5px; overflow:hidden; }
+  .bars .track i { display:block; height:100%; background:#2f9e6a; }
+  .muted { color:var(--muted); font-size:12px; }
+  .warn { color:var(--warn); }
+  .err { color:var(--err); }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:10px; }
+  .filters label { font-size:12px; color:var(--muted); display:block; margin-bottom:3px; }
+  input, select { font:inherit; padding:5px 8px; border:1px solid #cfcfcf; border-radius:6px; }
+  button { font:inherit; border:1px solid #c9c9c9; background:#fff; padding:5px 10px; border-radius:6px; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  button[disabled] { opacity:.55; cursor:progress; }
+  .tl { list-style:none; margin:6px 0 0; padding:0; }
+  .tl li { position:relative; padding:0 0 14px 20px; border-left:1px solid #e2e5e2; margin-left:6px; }
+  .tl li:last-child { border-left-color:transparent; }
+  .tl li::before { content:''; position:absolute; left:-5px; top:3px; width:9px; height:9px; border-radius:50%; background:#2f9e6a; }
+  .tl li .t { font-family: ui-monospace,Menlo,monospace; font-size:12px; color:var(--muted); }
+  .tl li .s { font-weight:600; }
+  .segs { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .segs .seg { border:1px solid var(--line); border-radius:6px; padding:5px 9px; font-size:12px; background:#fbfcfb; }
+  .segs .seg b { display:block; font-size:12px; font-weight:600; }
+  .detail[hidden] { display:none; }
+  .empty { color:var(--muted); padding:20px 0; text-align:center; }
+  .rowlink { color:#1f7a5c; cursor:pointer; text-decoration:underline dotted; }
+  tr.sel td { background:#f0f7f3; }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<div class="subbar">
+  <span class="muted">下单 → 派单 → 接单 → 陪诊 → 完成 → 收款 → 结清 全程留痕 · 卡单可追</span>
+  <span class="muted" id="asOf" style="margin-left:auto;"></span>
+</div>
+
+<main>
+  <section>
+    <h2>阶段分布 <small>每单只落在下面一个阶段；停滞的单会点名下一步该谁做</small></h2>
+    <div class="kpis" id="kpis"></div>
+    <div class="bars" id="phaseBars"></div>
+    <div class="muted" id="durations"></div>
+  </section>
+
+  <section>
+    <h2>生命周期台账 <small>卡单优先置顶；点击单号查看整条状态轨迹</small></h2>
+    <div class="filters">
+      <div><label>状态</label><select id="fStatus"><option value="">全部</option></select></div>
+      <div><label>阶段</label><select id="fPhase"><option value="">全部</option></select></div>
+      <div><label>关键词</label><input id="fKw" placeholder="单号 / 客户 / 陪诊员"></div>
+      <div><label>只看卡单</label><select id="fStalled"><option value="">否</option><option value="1">是</option></select></div>
+      <div><button class="primary" id="btnQuery">筛选</button></div>
+      <div><button id="btnExport">导出状态流水 CSV</button></div>
+    </div>
+    <table>
+      <thead><tr><th>单号</th><th>客户 / 陪诊员</th><th>当前状态</th><th>所处阶段</th><th>停留时长</th><th>下一步</th><th>应收 / 实收</th><th>链完整性</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="detail" id="detail" hidden>
+    <h2 id="detailTitle">单笔轨迹</h2>
+    <div id="detailBody"></div>
+  </section>
+</main>
+
+<script src="/ui.js"></script>
+<script>
+const BASE = /^https?:$/.test(location.protocol) ? '' : 'http://127.0.0.1:8787';
+const TOKEN = localStorage.getItem('opc_token') || '';
+if (typeof UI !== 'undefined') {
+  if (UI.requireLogin()) UI.renderNav(document.getElementById('top'), 'lifecycle');
+}
+
+const api = (m, p) => fetch(BASE + p, { headers: { Authorization: 'Bearer ' + TOKEN } }).then(async (r) => {
+  const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+  return { status: r.status, ok: r.ok, body: j };
+});
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yuan = (c) => (Number(c || 0) / 100).toFixed(2);
+const fmt = (iso) => { if (!iso) return '—'; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+/** 毫秒 → 「1 小时 20 分」 */
+function dur(ms) {
+  if (ms == null) return '—';
+  const m = Math.floor(ms / 60000);
+  if (m < 60) return m + ' 分钟';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + ' 小时 ' + (m % 60) + ' 分';
+  return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+}
+const ROLE_LABEL = { opc: '经营者', escort: '陪诊员', customer: '客户' };
+const STATUS_LABEL = { CREATED: '已下单', ASSIGNED: '已派单', ACCEPTED: '已接单', IN_SERVICE: '陪诊中', COMPLETED: '已完成', PAID: '已收款', SETTLED: '已结清', CANCELLED: '已取消' };
+
+let lastQuery = '';
+
+function fillSelects() {
+  const st = document.getElementById('fStatus');
+  Object.keys(STATUS_LABEL).forEach((k) => {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = STATUS_LABEL[k];
+    st.appendChild(o);
+  });
+  const ph = document.getElementById('fPhase');
+  [['PENDING', '待派单'], ['ACTIVE', '在办'], ['DONE', '已完成待收款'], ['CLOSED', '已闭环'], ['ABORTED', '已取消']].forEach(([v, t]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = t; ph.appendChild(o);
+  });
+}
+
+function renderSummary(b) {
+  document.getElementById('asOf').textContent = '截至 ' + fmt(b.now);
+  document.getElementById('kpis').innerHTML = [
+    ['在册订单', b.total],
+    ['卡单', `<span class="${b.stalledCount ? 'warn' : ''}">${b.stalledCount}</span>`],
+    ['在办中', (b.byPhase.find((x) => x.phase === 'ACTIVE') || {}).count || 0],
+    ['待收款', (b.byPhase.find((x) => x.phase === 'DONE') || {}).count || 0],
+    ['已闭环', (b.byPhase.find((x) => x.phase === 'CLOSED') || {}).count || 0],
+    ['链完整性异常', `<span class="${b.brokenCount ? 'err' : ''}">${b.brokenCount}</span>`],
+  ].map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('');
+
+  const peak = Math.max(1, ...b.byStatus.map((x) => x.count));
+  document.getElementById('phaseBars').innerHTML = b.byStatus.map((x) => `
+    <div class="row">
+      <span>${esc(x.label)}</span>
+      <span class="track"><i style="width:${(x.count / peak) * 100}%;"></i></span>
+      <span>${x.count} 单</span>
+    </div>`).join('');
+
+  const d = b.durations || {};
+  const line = (t, o) => (o && (o.median != null || o.avg != null)) ? `${t} 中位 ${dur(o.median)}` : null;
+  document.getElementById('durations').textContent = [
+    line('下单到派单', d.dispatchMs), line('派单到接单', d.acceptMs),
+    line('陪诊时长', d.serviceMs), line('下单到结清', d.totalMs),
+  ].filter(Boolean).join('　·　') || '暂无可统计的耗时（订单尚未走完对应环节）';
+}
+
+function renderRows(b) {
+  const tb = document.getElementById('rows');
+  tb.innerHTML = '';
+  if (!b.rows.length) {
+    tb.innerHTML = '<tr><td colspan="8" class="empty">没有符合条件的订单</td></tr>';
+    return;
+  }
+  for (const r of b.rows) {
+    const tr = document.createElement('tr');
+    tr.dataset.id = r.orderId;
+    if (r.stalled) tr.className = 'sel';
+    tr.innerHTML = `
+      <td><span class="rowlink" data-id="${esc(r.orderId)}">${esc(r.orderNo)}</span><div class="muted">v${r.version}</div></td>
+      <td>${esc(r.customerName || '—')}<div class="muted">${esc(r.escortName || '未派单')}</div></td>
+      <td><span class="pill ${esc(r.status)}">${esc(r.statusLabel)}</span></td>
+      <td>${esc(r.phaseLabel)}</td>
+      <td>${dur(r.sinceMs)}${r.stalled ? `<div class="warn">已超时 · 催${esc(r.stallOwner === 'escort' ? '陪诊员' : r.stallOwner === 'opc' ? '经营者' : r.stallOwner || '')}</div>` : ''}</td>
+      <td>${r.nextAction ? esc(r.nextAction) : '—'}<div class="muted">${esc(r.nextRole || '')}</div></td>
+      <td>¥${yuan(r.receivable)}<div class="muted">实收 ¥${yuan(r.paid)}</div></td>
+      <td>${r.chainOk ? '✔ 通过' : '<span class="err">✖ 有断点</span>'}</td>`;
+    tb.appendChild(tr);
+  }
+  tb.querySelectorAll('.rowlink').forEach((el) => {
+    el.onclick = () => loadDetail(el.dataset.id);
+  });
+}
+
+async function loadDetail(orderId) {
+  const r = await api('GET', `/api/orders/${orderId}/lifecycle`);
+  const box = document.getElementById('detail');
+  box.hidden = false;
+  document.getElementById('detailTitle').textContent = '单笔轨迹 · ' + (r.body.order ? r.body.order.orderNo : orderId);
+  if (!r.ok) {
+    document.getElementById('detailBody').innerHTML = `<div class="err">加载失败：${esc(r.body.error || r.status)}</div>`;
+    return;
+  }
+  const o = r.body.order;
+  const segs = o.segments.map((s) => `<div class="seg"><b>${esc(s.statusLabel)}</b>${dur(s.durationMs)}${s.open ? ' <span class="warn">进行中</span>' : ''}</div>`).join('');
+  const trail = o.trail.map((t) => `
+    <li>
+      <div class="t">${fmt(t.at)} · ${esc(ROLE_LABEL[t.by] || t.by || '')} ${esc(t.byUid || '')}</div>
+      <div class="s">${esc(t.actionLabel)} → ${esc(t.statusLabel)} <span class="muted">v${t.version}</span></div>
+    </li>`).join('');
+  const next = o.nextSteps.map((x) => `${esc(x.label)}（${esc(x.roleLabel)}）`).join('、') || '无（终态）';
+  document.getElementById('detailBody').innerHTML = `
+    <div class="muted">当前：${esc(o.current.label)} · 阶段 ${esc(o.current.phaseLabel)} · 版本 v${o.current.version} · 停留 ${dur(o.stall.sinceMs)}${o.stall.stalled ? ' · <span class="warn">已停滞，承待人：' + esc(o.stall.owner) + '</span>' : ''}</div>
+    <div class="muted">下一步：${next}　账目：应收 ¥${yuan(o.amounts.receivable)} / 实收 ¥${yuan(o.amounts.paid)}　全周期：${dur(o.totalMs)}</div>
+    <div class="segs">${segs}</div>
+    <div class="muted">链完整性：${r.body.chainOk ? '✔ 通过' : '✖ ' + esc((r.body.chainProblems || []).join('；'))}　动作日志：${r.body.actionsInSync ? '✔ 与订单一致' : '✖ 有版本未入日志'}</div>
+    <h2 style="margin-top:14px;">状态轨迹 <small>每一次变化对应一条动作与一个操作人</small></h2>
+    <ul class="tl">${trail}</ul>`;
+  box.scrollIntoView({ behavior: 'smooth' });
+}
+
+function qs() {
+  const p = new URLSearchParams();
+  const st = document.getElementById('fStatus').value;
+  const ph = document.getElementById('fPhase').value;
+  const kw = document.getElementById('fKw').value.trim();
+  const sl = document.getElementById('fStalled').value;
+  if (st) p.set('status', st);
+  if (ph) p.set('phase', ph);
+  if (kw) p.set('keyword', kw);
+  if (sl) p.set('stalled', sl);
+  return p.toString();
+}
+
+async function load() {
+  const q = qs();
+  lastQuery = q;
+  const r = await api('GET', '/api/orders/lifecycle' + (q ? '?' + q : ''));
+  if (!r.ok) {
+    document.getElementById('rows').innerHTML = `<tr><td colspan="8" class="empty err">加载失败：${esc(r.body.error || r.status)}</td></tr>`;
+    return;
+  }
+  renderSummary(r.body);
+  renderRows(r.body);
+}
+
+fillSelects();
+document.getElementById('btnQuery').onclick = load;
+document.getElementById('btnExport').onclick = () => {
+  const q = qs();
+  fetch(BASE + '/api/orders/events.csv' + (q ? '?' + q.replace(/stalled=[^&]*&?/, '') : ''), { headers: { Authorization: 'Bearer ' + TOKEN } })
+    .then((r) => r.blob())
+    .then((blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'order-lifecycle-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+};
+load();
+</script>
+</body>
+</html>

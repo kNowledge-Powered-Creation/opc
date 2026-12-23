@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 登录</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { background:#eef2f0; }
+  .login { max-width:420px; margin:8vh auto 0; background:#fff; border:1px solid var(--line); border-radius:12px; padding:26px 26px 20px; box-shadow:0 8px 30px rgba(0,0,0,.06); }
+  .login h1 { font-size:18px; margin:0 0 4px; }
+  .login p.sub { color:var(--muted); font-size:13px; margin:0 0 18px; line-height:1.6; }
+  .login .f { margin-bottom:12px; }
+  .login button.primary { width:100%; padding:9px; font-size:14px; margin-top:6px; }
+  .demo { margin-top:16px; border-top:1px dashed var(--line); padding-top:12px; font-size:12px; color:#555; }
+  .demo table { width:100%; border-collapse:collapse; }
+  .demo td { padding:3px 0; }
+  .demo code { background:#f4f6f5; padding:1px 5px; border-radius:4px; font-family:ui-monospace,Menlo,monospace; }
+  #err { color:var(--err); font-size:13px; min-height:18px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="login">
+  <h1>陪医 OPC 经营后台</h1>
+  <p class="sub">Web 管理后台与小程序共用同一账号体系与同一数据源：<br>经营者登录后台管单，陪诊员、客户在小程序登录。</p>
+  <div class="f"><label>账号（经营者 opc_demo / 陪诊员 E01 / 客户 C01）</label><input id="user" autocomplete="username" value="opc_demo"></div>
+  <div class="f"><label>密码</label><input id="pass" type="password" autocomplete="current-password" value="opc123"></div>
+  <button class="primary" id="btnLogin">登录</button>
+  <div id="err"></div>
+  <div class="demo">
+    <div><b>演示账号</b>（正式部署请替换为手机号验证码登录）</div>
+    <table>
+      <tr><td>经营者</td><td><code>opc_demo</code> / <code>opc123</code></td><td>经营总览、订单派单、档案、获客、结算、统计</td></tr>
+      <tr><td>陪诊员</td><td><code>E01</code> / <code>escort123</code></td><td>小程序接单执行端</td></tr>
+      <tr><td>客户</td><td><code>C01</code> / <code>customer123</code></td><td>小程序下单端</td></tr>
+    </table>
+  </div>
+</div>
+<script src="/ui.js"></script>
+<script>
+const next = new URLSearchParams(location.search).get('next') || '/';
+async function login() {
+  const btn = document.getElementById('btnLogin');
+  document.getElementById('err').textContent = '';
+  btn.disabled = true;
+  try {
+    const r = await UI.api('POST', '/api/auth/login', {
+      username: document.getElementById('user').value.trim(),
+      password: document.getElementById('pass').value,
+    });
+    if (!r.ok) throw new Error((r.body && r.body.error) || '登录失败');
+    UI.saveSession(r.body.token, r.body.user);
+    location.replace(next);
+  } catch (e) {
+    document.getElementById('err').textContent = e.message || '登录失败';
+    btn.disabled = false;
+  }
+}
+document.getElementById('btnLogin').onclick = login;
+document.getElementById('pass').onkeydown = (e) => { if (e.key === 'Enter') login(); };
+</script>
+</body>
+</html>

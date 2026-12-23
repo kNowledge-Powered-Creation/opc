@@ -1,0 +1,121 @@
+<!-- 主页面：客户下单端 / 陪诊员执行端 / 经营者端共用同一份订单数据，只切换可见动作 -->
+<view>
+  <view class="row" style="margin-top:20rpx;">
+    <text>{{roleLabel}} · {{uid}}</text>
+    <view>
+      <text class="dot {{connState}}"></text>
+      <text style="font-size:24rpx">{{connText}}</text>
+    </view>
+  </view>
+  <view class="row">
+    <text class="hint">两端共用同一后端；对端一有动作，本页在 1 秒内自动更新</text>
+    <view>
+      <text wx:if="{{role==='customer'}}" class="hint" style="margin-right:16rpx;" bindtap="openProfile">我的资料 ›</text>
+      <text class="hint" bindtap="logout">退出</text>
+    </view>
+  </view>
+
+  <!-- 订单汇总：与后台订单台、结算页同一批订单，金额由服务端对平结果给出 -->
+  <view class="card">
+    <view class="row"><text style="font-weight:600">我的订单 {{ordersMeta.total}} 单</text><text class="hint">应收 ¥{{ordersMeta.receivable}}</text></view>
+    <view class="row" style="margin-top:8rpx;">
+      <text class="hint">已收 ¥{{ordersMeta.paid}}</text>
+      <text class="{{ordersMeta.unbalanced ? 'tip error' : 'hint'}}" style="margin:0;padding:4rpx 12rpx;">{{ordersMeta.unbalanced ? '差额未对平 ' + ordersMeta.unbalanced + ' 单' : '账目已对平'}}</text>
+    </view>
+  </view>
+
+  <!-- 经营者端：经营摘要（与后台经营总览同值） -->
+  <view wx:if="{{role==='opc' && summary}}" class="card">
+    <view class="row"><text style="font-weight:600">经营摘要 · 近 30 天</text><text class="hint">与后台经营总览同口径</text></view>
+    <view class="row" style="margin-top:8rpx;">
+      <text>下单 {{summary.orderCount}}</text><text>在办 {{summary.inFlight}}</text><text>实收 ¥{{summary.received}}</text>
+    </view>
+    <view class="row" style="margin-top:6rpx;">
+      <text class="hint">应收差额 ¥{{summary.diff}} · 差额单 {{summary.unbalanced}} 单</text>
+      <text class="{{summary.balanced ? 'hint' : 'tip error'}}" style="margin:0;padding:4rpx 12rpx;">{{summary.balanced ? '已对平' : '有差额'}}</text>
+    </view>
+  </view>
+
+  <!-- 动作回执：成功 / 未对平 / 失败三态，含落库凭据 -->
+  <view wx:if="{{notice}}" class="tip {{notice.tone}}">
+    <view>{{notice.text}}</view>
+    <view wx:if="{{notice.ticket}}" class="hint">凭据 {{notice.ticket}} · {{noticeAtText}}</view>
+  </view>
+
+  <!-- 下单入口：客户自助下单；经营者代客建单可直接指派 -->
+  <view wx:if="{{role==='customer' || role==='opc'}}" class="card">
+    <view class="row"><text style="font-weight:600">{{role==='customer' ? '快速下单' : '代客建单'}}</text><text class="hint">按次结算 · 不预付 · 交通通讯 22 元/单</text></view>
+    <scroll-view scroll-x style="white-space:nowrap;margin-top:16rpx;">
+      <text wx:for="{{items}}" wx:key="code" class="tag {{item.code===form.itemCode ? 'on' : ''}}"
+            style="display:inline-block;margin-right:12rpx;padding:10rpx 18rpx;border-radius:10rpx;background:{{item.code===form.itemCode ? '#1f7a5c' : '#f2f4f3'}};color:{{item.code===form.itemCode ? '#fff' : '#333'}};font-size:26rpx;"
+            data-code="{{item.code}}" bindtap="pickItem">{{item.name}} ¥{{item.price}}</text>
+    </scroll-view>
+    <view class="row" style="margin-top:16rpx;" wx:if="{{role==='opc'}}">
+      <text class="hint">指派陪诊员</text>
+      <picker bindchange="pickEscort" range="{{escorts}}" range-key="name">
+        <text style="font-size:26rpx;color:#1f7a5c;">当前 {{form.escortId || '未选择'}} ›</text>
+      </picker>
+    </view>
+    <view class="row" style="margin-top:12rpx;">
+      <text>应收 ¥{{form.price}}</text>
+      <picker bindchange="pickChannel" range="{{channels}}">
+        <text class="hint">渠道 {{form.channel}} ›</text>
+      </picker>
+    </view>
+    <input class="input" style="margin-top:12rpx;border:1rpx solid #e2e2e2;border-radius:10rpx;padding:14rpx;" placeholder="联系电话（11 位，陪诊员到场联系用）" bindinput="onPhone" value="{{form.customerPhone}}" />
+    <text class="hint">就诊时间 {{form.appointmentAt}}</text>
+    <view class="row" style="margin-top:16rpx;">
+      <button size="mini" class="btn secondary" bindtap="pickTime">改时间</button>
+      <button size="mini" class="btn {{busy?'pending':''}}" bindtap="createOrder">{{busy?'提交中…':'立即下单'}}</button>
+    </view>
+  </view>
+
+  <!-- 订单列表：状态标签与动作菜单均由服务端按角色下发 -->
+  <view wx:for="{{orders}}" wx:key="id" id="order-{{item.id}}" class="card order-card {{item.status==='SETTLED'?'settled':''}}">
+    <view class="row">
+      <text style="font-weight:600">{{item.orderNo}}</text>
+      <text class="badge">{{item.statusLabel}}</text>
+    </view>
+    <view class="hint">{{item.hospital}} · {{item.appointmentAtText}}</view>
+    <view class="hint">{{item.customerName}} · {{item.itemsText}}</view>
+    <view wx:if="{{item.escortName}}" class="hint">陪诊员：{{item.escortName}}</view>
+    <view class="hint">{{item.lastStep}} · {{item.lastStepAt}}</view>
+    <view wx:if="{{item.lifeText}}" class="hint">生命周期：{{item.lifeText}}</view>
+    <view wx:if="{{item.stallText}}" class="hint" style="color:#a12c2c;">{{item.stallText}}</view>
+    <view class="hint">应收 ¥{{item.receivableText}}<text wx:if="{{item.settle}}"> · 实收 ¥{{item.settle.paidText}} · {{item.settle.label}}</text></view>
+
+    <!-- 过程留痕：查看时间线 + 陪诊员补录节点 -->
+    <view class="row" style="margin-top:10rpx;">
+      <text class="hint" data-order="{{item.id}}" bindtap="openRecords">过程留痕 ›</text>
+      <text class="hint" data-order="{{item.id}}" bindtap="openLife">状态轨迹 ›</text>
+    </view>
+    <view wx:if="{{life.lifeOpen && life.orderId===item.id}}" class="card" style="background:#fafbfa;margin-top:8rpx;">
+      <view class="row"><text style="font-weight:600">{{life.orderNo}} 生命周期</text><text class="hint">全程 {{life.totalText || '进行中'}}</text></view>
+      <view wx:for="{{life.segments}}" wx:for-item="sg" wx:key="label" class="row" style="margin-top:6rpx;">
+        <text style="{{sg.open?'color:#1f7a5c;font-weight:600;':''}}">{{sg.label}}</text>
+        <text class="hint">{{sg.enterText}} · {{sg.durText}}</text>
+      </view>
+      <view wx:if="{{life.next.length}}" class="hint">下一步：{{life.next}}</view>
+      <view wx:if="{{life.stallText}}" class="hint" style="color:#a12c2c;">{{life.stallText}}</view>
+    </view>
+    <view wx:if="{{rec.open && rec.orderId===item.id}}" class="card" style="background:#fafbfa;margin-top:8rpx;">
+      <view class="row"><text style="font-weight:600">过程完成度 {{rec.percent}}%</text><text class="hint">{{rec.stateLabel}}</text></view>
+      <text class="hint">{{rec.missingText}}</text>
+      <view wx:for="{{rec.timeline}}" wx:for-item="nd" wx:key="node" class="row" style="margin-top:8rpx;align-items:flex-start;">
+        <text style="{{nd.done?'':'color:#aaa;'}}">{{nd.done?'●':'○'}} {{nd.label}}{{nd.required?'*':''}}</text>
+        <view style="flex:1;padding-left:16rpx;">
+          <text class="hint">{{nd.timeText}}</text>
+          <view wx:if="{{nd.done}}" style="font-size:26rpx;">{{nd.content}}</view>
+          <view wx:else class="hint">待补录：{{nd.hint}}</view>
+        </view>
+        <button wx:if="{{!nd.done && role==='escort' && item.escortId===uid}}" size="mini" class="btn secondary" data-order="{{item.id}}" data-node="{{nd.node}}" bindtap="recordNode">留痕</button>
+      </view>
+    </view>
+
+    <block wx:for="{{item.actions}}" wx:for-item="act" wx:key="id">
+      <button size="mini" class="btn {{act.risk?'risk':''}}" data-order="{{item.id}}" data-action="{{act.id}}" bindtap="submit">{{act.label}}</button>
+    </block>
+  </view>
+
+  <view wx:if="{{!orders.length && loaded}}" class="card hint" style="text-align:center;padding:60rpx 0;">暂无订单</view>
+</view>

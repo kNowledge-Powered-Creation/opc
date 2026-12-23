@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 数据统计</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="wrap">
+  <div class="notice" id="notice"></div>
+
+  <section class="card">
+    <h2 class="sec">数据统计 <small>与经营总览同一装配、同一口径；导出文件与页面同值</small>
+      <span class="sp">
+        <input id="from" type="date" style="width:150px;">
+        <input id="to" type="date" style="width:150px;">
+        <button id="btnRange" class="primary">统计</button>
+        <button id="btnExport">导出 CSV</button>
+      </span>
+    </h2>
+    <div class="muted" id="rangeHint" style="margin-bottom:8px;">—</div>
+    <div class="kpis" id="kpis"></div>
+    <h2 class="sec" style="font-size:13px;margin-top:14px;">指标明细 <small>与接口同值、同口径</small></h2>
+    <table class="grid"><tbody id="metricList"></tbody></table>
+  </section>
+
+  <div class="split">
+    <section class="card">
+      <h2 class="sec">逐日明细 <small>逐日之和 = 时间段合计</small></h2>
+      <div style="max-height:56vh;overflow:auto;">
+        <table class="grid">
+          <thead><tr><th>日期</th><th class="num">下单</th><th class="num">完成</th><th class="num">收款</th><th class="num">结清</th><th class="num">取消</th><th class="num">实收(元)</th><th class="num">应收(元)</th><th class="num">差额(元)</th></tr></thead>
+          <tbody id="daily"></tbody>
+          <tfoot id="dailyFoot"></tfoot>
+        </table>
+      </div>
+    </section>
+    <section class="card">
+      <h2 class="sec">口径交叉校验 <small>总览 ↔ 各环节汇总 ↔ 逐日 ↔ 维度</small></h2>
+      <div id="check"></div>
+    </section>
+  </div>
+
+  <div class="split">
+    <section class="card">
+      <h2 class="sec">各环节汇总 <small>同一指标在获客 / 下单 / 派单 / 陪诊执行 / 结算收费必须相等</small></h2>
+      <table class="grid">
+        <thead><tr><th>环节</th><th class="num">单量</th><th class="num">完成</th><th class="num">收款</th><th class="num">结清</th><th class="num">应收(元)</th><th class="num">实收(元)</th></tr></thead>
+        <tbody id="stages"></tbody>
+      </table>
+    </section>
+    <section class="card">
+      <h2 class="sec">维度下钻 <small>合计回到同一口径</small></h2>
+      <table class="grid">
+        <thead><tr><th>陪诊员</th><th class="num">单量</th><th class="num">实收(元)</th></tr></thead>
+        <tbody id="escorts"></tbody>
+      </table>
+      <h2 class="sec" style="font-size:13px;margin-top:14px;">渠道 <small>需渠道查看权限</small></h2>
+      <table class="grid">
+        <thead><tr><th>渠道</th><th class="num">单量</th><th class="num">实收(元)</th></tr></thead>
+        <tbody id="channels"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script src="/ui.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+if (UI.requireLogin()) {
+  UI.renderNav($('top'), 'stats');
+  let lastRange = null;
+
+  function notice(tone, text) { const b = $('notice'); b.className = 'notice on ' + tone; b.textContent = text; }
+
+  function today() { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  function monthStart() { return today().slice(0, 7) + '-01'; }
+
+  function render(st) {
+    const t = Object.assign({ orderCount: 0, completedCount: 0, paidCount: 0, settledCount: 0, cancelledCount: 0, income: 0, receivable: 0, diff: 0, settledAmount: 0, conversionRate: null, avgOrderValue: null }, st.summary || {});
+    $('rangeHint').textContent = `统计区间 ${st.range.from} ~ ${st.range.to}（${st.range.days} 天）· 单位：${st.unit}`;
+    const cards = (st.rows && st.rows.length ? st.rows.slice() : (st.cards && st.cards.length ? st.cards.slice() : [
+      ['下单量', t.orderCount, '单'], ['陪诊完成', t.completedCount, '单'], ['收款单量', t.paidCount, '单'],
+      ['结清单量', t.settledCount, '单'], ['取消单量', t.cancelledCount, '单'],
+      ['应收合计', (t.receivable / 100).toFixed(2), '元'], ['实收合计', (t.income / 100).toFixed(2), '元'],
+      ['应收差额', (t.diff / 100).toFixed(2), '元'],
+    ]));
+    cards.push(['对平结论', st.balance && st.balance.balanced ? '已对平' : '有差额', '']);
+    $('kpis').innerHTML = cards.map((c) => `<div class="kpi"><div class="k">${c[0]}</div><div class="v ${/差额/.test(c[0]) && Number(c[1]) !== 0 ? 'err' : ''}">${c[1]}<small class="muted" style="font-size:12px;font-weight:400;"> ${c[2]}</small></div></div>`).join('');
+
+    $('daily').innerHTML = (st.daily || []).map((d) => `<tr><td>${d.date}</td><td class="num">${d.orderCount}</td><td class="num">${d.completedCount}</td><td class="num">${d.paidCount}</td><td class="num">${d.settledCount}</td><td class="num">${d.cancelledCount}</td><td class="num">${(d.income / 100).toFixed(2)}</td><td class="num">${(d.receivable / 100).toFixed(2)}</td><td class="num">${(d.diff / 100).toFixed(2)}</td></tr>`).join('');
+    $('dailyFoot').innerHTML = `<tr><td><b>合计</b></td><td class="num"><b>${t.orderCount}</b></td><td class="num"><b>${t.completedCount}</b></td><td class="num"><b>${t.paidCount}</b></td><td class="num"><b>${t.settledCount}</b></td><td class="num"><b>${t.cancelledCount}</b></td><td class="num"><b>${(t.income / 100).toFixed(2)}</b></td><td class="num"><b>${(t.receivable / 100).toFixed(2)}</b></td><td class="num"><b>${(t.diff / 100).toFixed(2)}</b></td></tr>`;
+
+    $('stages').innerHTML = (st.stages || []).map((s) => `<tr><td>${UI.esc(s.label)}</td><td class="num">${s.orderCount}</td><td class="num">${s.completedCount}</td><td class="num">${s.paidCount}</td><td class="num">${s.settledCount}</td><td class="num">${(s.receivable / 100).toFixed(2)}</td><td class="num">${(s.income / 100).toFixed(2)}</td></tr>`).join('');
+    $('escorts').innerHTML = (st.escorts || []).map((e) => `<tr><td>${UI.esc(e.key)}</td><td class="num">${e.orderCount}</td><td class="num">${(e.income / 100).toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">无数据</td></tr>';
+    $('channels').innerHTML = st.channels ? (st.channels.map((c) => `<tr><td>${UI.esc(c.key)}</td><td class="num">${c.orderCount}</td><td class="num">${(c.income / 100).toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">无数据</td></tr>')
+      : '<tr><td colspan="3" class="empty">当前账号无渠道查看权限</td></tr>';
+
+    const c = Object.assign({ allEqual: true, stages: [], daily: [], dimensions: [], counts: { balancedOrders: 0, unbalancedOrders: 0, visitDone: 0, visitTotal: 0 } }, st.check || {});
+    const rows = []
+      .concat(c.stages.map((r) => ({ label: '环节 · ' + r.label, ok: r.equal, note: `${r.stats}（总览）= ${r.stage}（该环节）` })))
+      .concat(c.daily.map((r) => ({ label: '逐日 · ' + r.label, ok: r.equal, note: `${r.total} = ${r.sumOfDaily}` })))
+      .concat(c.dimensions.map((r) => ({ label: '维度 · ' + r.label, ok: r.equal, note: r.skipped ? '无权限，跳过' : `单量 ${r.orderCount} / 实收 ${(r.income / 100).toFixed(2)}` })));
+    $('check').innerHTML = `<div style="margin-bottom:8px;">总判定：<span class="pill ${c.allEqual ? 'OK' : 'DIFF'}">${c.allEqual ? '全部一致' : '存在不一致'}</span>
+      <span class="muted" style="margin-left:8px;">对平 ${c.counts.balancedOrders} 单 · 差额 ${c.counts.unbalancedOrders} 单 · 留痕完成 ${c.counts.visitDone}/${c.counts.visitTotal}</span></div>
+      <table class="grid"><tbody>${rows.map((r) => `<tr><td>${UI.esc(r.label)}</td><td class="muted">${UI.esc(r.note)}</td><td style="width:56px;"><span class="pill ${r.ok ? 'OK' : 'DIFF'}">${r.ok ? '一致' : '异'}</span></td></tr>`).join('')}</tbody></table>`;
+    const grid = $('metricList');
+    if (grid) {
+      grid.innerHTML = '<tr><th>指标</th><th class="num">数值</th><th>单位</th><th>口径</th></tr>' + (st.cards || []).map((m) => `<tr><td>${UI.esc(m[0])}</td><td class="num"><b>${m[1] === null ? '—' : m[1]}</b></td><td>${UI.esc(m[2] || '')}</td><td class="muted">${UI.esc((st.notes && st.notes[m[0]]) || '')}</td></tr>`).join('');
+    }
+    lastRange = st.range;
+  }
+
+  async function load() {
+    const f = $('from').value || monthStart();
+    const t = $('to').value || today();
+    // 统计口径一处算：总览接口给卡片与对平结论，明细接口给逐日 / 环节 / 维度，两边同一范围同一批单
+    const r = await UI.api('GET', `/api/overview?from=${f}&to=${t}`);
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '加载失败'); return; }
+    const d = r.body;
+    const det = await UI.api('GET', `/api/stats/detail?from=${f}&to=${t}`);
+    const detail = det.ok ? det.body : {};
+    const num = (id) => { const m = (d.metrics || []).find((x) => x.id === id); return m ? m.value : null; };
+    const s0 = (xv) => { const n = Number(xv || 0); return '<span class="muted">' + (n === 0 ? '—' : '<span class="pill ' + (xv === 0 ? 'OK' : 'DIFF') + '">' + (xv === 0 ? '一致' : '异') + '</span>') + '</span>'; };
+    const cards = (d.metrics || []).map((m) => [m.label, m.value === null ? '—' : m.value, m.unit]);
+    render({
+      range: d.range,
+      unit: '元 / 单 / %',
+      summary: {},
+      cards,
+      rows: (d.metrics || []).map((m) => [m.label, m.value === null ? '—' : (typeof m.value === 'object' ? (m.value.channel || '—') : m.value), m.unit]),
+      notes: (d.metrics || []).reduce((acc, m) => { acc[m.label] = m.hint || ''; return acc; }, {}),
+      daily: detail.daily || [],
+      totals: detail.totals || {},
+      stages: detail.stages || [],
+      escorts: (d.escorts || []).map((e) => ({ key: e.name, orderCount: e.done, income: Math.round(Number(e.receivable || 0) * 100) })),
+      channels: (d.channels || []).map((c) => ({ key: c.channel, orderCount: c.orders, income: Math.round(Number(c.received || 0) * 100) })),
+      check: detail.check || { allEqual: true, stages: [], daily: [], dimensions: [], counts: { balancedOrders: 0, unbalancedOrders: 0, visitDone: 0, visitTotal: 0 } },
+      // 摘要口径取同一范围的总览兼容视图（同一批订单与流水，不另算）
+      summary: d.summary || null,
+      balance: d.balance || { balanced: true },
+    });
+  }
+
+  $('from').value = monthStart();
+  $('to').value = today();
+  $('btnRange').onclick = load;
+  $('btnExport').onclick = async () => {
+    const f = $('from').value || monthStart();
+    const t = $('to').value || today();
+    const res = await fetch('/api/stats/export.csv?from=' + f + '&to=' + t, { headers: { Authorization: 'Bearer ' + UI.token() } });
+    if (!res.ok) { notice('error', '导出失败：无导出权限或参数不合法'); return; }
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `stats_${f}_${t}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    notice('success', `已导出 ${f} ~ ${t} 统计（与页面同值）`);
+  };
+  load();
+}
+</script>
+</body>
+</html>

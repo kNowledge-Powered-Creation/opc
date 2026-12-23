@@ -1,0 +1,11 @@
+# 运行时数据（--data ./var）
+var/
+
+# 依赖与构建
+node_modules/
+dist/
+*.log
+
+# Python
+__pycache__/
+*.pyc

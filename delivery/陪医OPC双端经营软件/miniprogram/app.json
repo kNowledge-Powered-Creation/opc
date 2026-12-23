@@ -1,0 +1,16 @@
+{
+  "pages": [
+    "pages/login/login",
+    "pages/home/home",
+    "pages/profile/profile"
+  ],
+  "window": {
+    "navigationBarTitleText": "陪诊助手",
+    "navigationBarBackgroundColor": "#1f7a5c",
+    "navigationBarTextStyle": "white",
+    "backgroundTextStyle": "light"
+  },
+  "networkTimeout": {
+    "connectSocket": 10000
+  }
+}

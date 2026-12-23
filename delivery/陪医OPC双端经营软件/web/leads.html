@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 获客</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="wrap">
+  <div class="notice" id="notice"></div>
+
+  <section class="card">
+    <h2 class="sec">渠道数据 <small>线索 → 转客户 → 下单 → 实收；收入只认订单收款流水，线索不承载金额</small>
+      <span class="sp">
+        <input id="from" type="date" style="width:150px;">
+        <input id="to" type="date" style="width:150px;">
+        <button id="btnRange">统计</button>
+        <button id="btnRefresh">刷新</button>
+      </span>
+    </h2>
+    <table class="grid">
+      <thead><tr><th>渠道</th><th class="num">线索</th><th class="num">已联系</th><th class="num">转客户</th><th class="num">无效</th><th class="num">下单</th><th class="num">取消</th><th class="num">转客户率</th><th class="num">应收(元)</th><th class="num">实收(元)</th></tr></thead>
+      <tbody id="channels"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody>
+      <tfoot id="channelFoot"></tfoot>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2 class="sec">客户线索 <small>登记 → 跟进 → 转客户（转客户即建档，客户在小程序看到同一份档案）</small>
+      <span class="sp">
+        <input id="q" placeholder="搜姓名 / 电话 / 渠道" style="width:200px;">
+        <button id="btnSearch">查询</button>
+        <button class="primary" id="btnNew">登记线索</button>
+      </span>
+    </h2>
+    <div class="tabs" id="stateTabs" style="margin-bottom:10px;"></div>
+    <table class="grid">
+      <thead><tr><th>线索号</th><th>姓名</th><th>联系</th><th>渠道</th><th>意向</th><th>状态</th><th>最近跟进</th><th>操作</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="mTitle">登记线索</h3>
+    <div id="mFields"></div>
+    <div class="actions"><button id="mCancel">取消</button><button class="primary" id="mOk">提交</button></div>
+  </div>
+</div>
+
+<script src="/ui.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+if (UI.requireLogin()) {
+  UI.renderNav($('top'), 'leads');
+  const state = { filter: 'ALL', q: '', from: '', to: '' };
+  const STATE_LABEL = { ALL: '全部', LEAD: '待跟进', CONTACTED: '已联系', CONVERTED: '已转客户', DISCARDED: '已无效' };
+
+  function notice(tone, text) { const b = $('notice'); b.className = 'notice on ' + tone; b.textContent = text; }
+
+  function renderTabs(counts) {
+    $('stateTabs').innerHTML = Object.keys(STATE_LABEL).map((k) => `<button data-s="${k}" class="${state.filter === k ? 'on' : ''}">${STATE_LABEL[k]} ${counts ? (counts[k] || 0) : ''}</button>`).join('');
+    document.querySelectorAll('#stateTabs button').forEach((b) => { b.onclick = () => { state.filter = b.getAttribute('data-s'); load(); }; });
+  }
+
+  function renderChannels(d) {
+    const body = $('channels');
+    body.innerHTML = d.channels.length ? d.channels.map((c) => `
+      <tr>
+        <td><b>${UI.esc(c.channel)}</b></td>
+        <td class="num">${c.leads}</td><td class="num">${c.contacted}</td><td class="num">${c.converted}</td><td class="num">${c.discarded}</td>
+        <td class="num">${c.orders}</td><td class="num">${c.cancelled}</td>
+        <td class="num">${c.conversionRate === null ? '—' : Math.round(c.conversionRate * 1000) / 10 + '%'}</td>
+        <td class="num">${c.receivableYuan.toFixed(2)}</td><td class="num"><b>${c.receivedYuan.toFixed(2)}</b></td>
+      </tr>`).join('') : '<tr><td colspan="10" class="empty">统计期内暂无数据</td></tr>';
+    $('channelFoot').innerHTML = `<tr><td><b>合计</b></td><td class="num">${d.totals.leads}</td><td></td><td class="num">${d.totals.converted}</td><td></td><td class="num">${d.totals.orders}</td><td></td><td></td><td></td><td class="num"><b>${d.totals.received.toFixed(2)}</b></td></tr>`;
+  }
+
+  async function load() {
+    const r = await UI.api('GET', '/api/leads?state=' + state.filter + '&q=' + encodeURIComponent(state.q));
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '加载失败'); return; }
+    renderTabs(r.body.counts);
+    renderChannels({ channels: r.body.channels, totals: r.body.totals });
+    const tb = $('rows');
+    if (!r.body.rows.length) { tb.innerHTML = '<tr><td colspan="8" class="empty">暂无线索</td></tr>'; return; }
+    tb.innerHTML = r.body.rows.map((l) => {
+      const last = l.data.followups[l.data.followups.length - 1];
+      const acts = l.actions.map((a) => `<button class="${a.risk ? 'risk' : ''}" data-act="${a.id}" data-id="${l.id}" data-name="${UI.esc(l.data.name)}">${UI.esc(a.label)}</button>`).join('');
+      return `<tr>
+        <td><b>${UI.esc(l.id)}</b><div class="muted">v${l.version}</div></td>
+        <td>${UI.esc(l.data.name)}</td><td>${UI.esc(l.data.phone)}</td>
+        <td>${UI.esc(l.data.channel)}</td><td>${UI.esc(l.data.intent || '—')}</td>
+        <td><span class="pill ${l.state === 'CONVERTED' ? 'OK' : (l.state === 'DISCARDED' ? 'DIFF' : 'PENDING')}">${UI.esc(l.stateLabel)}</span>${l.data.convertedProfileId ? '<div class="muted">档案 ' + UI.esc(l.data.convertedProfileId) + '</div>' : ''}</td>
+        <td class="muted">${last ? UI.fmt(last.at) + '<div>' + UI.esc(last.note) + '</div>' : (l.data.discardedReason ? '无效：' + UI.esc(l.data.discardedReason) : '—')}</td>
+        <td>${acts || '<span class="muted">无可用操作</span>'}</td></tr>`;
+    }).join('');
+    tb.querySelectorAll('button[data-act]').forEach((b) => {
+      b.onclick = () => act(b.getAttribute('data-act'), b.getAttribute('data-id'), b.getAttribute('data-name'));
+    });
+  }
+
+  function form(title, fields, submit) {
+    $('mTitle').textContent = title;
+    $('mFields').innerHTML = fields.map((f) => f.type === 'select'
+      ? `<div style="margin-bottom:10px;"><label>${UI.esc(f.label)}</label><select id="f_${f.name}">${f.options.map((o) => `<option ${o === f.value ? 'selected' : ''}>${UI.esc(o)}</option>`).join('')}</select></div>`
+      : `<div style="margin-bottom:10px;"><label>${UI.esc(f.label)}</label><input id="f_${f.name}" type="${f.type || 'text'}" value="${UI.esc(f.value || '')}" placeholder="${UI.esc(f.placeholder || '')}"></div>`).join('');
+    $('modal').classList.add('open');
+    $('mOk').onclick = () => {
+      const out = {};
+      fields.forEach((f) => { const el = $('f_' + f.name); if (el) out[f.name] = el.value.trim(); });
+      submit(out);
+    };
+  }
+
+  async function act(action, id, name) {
+    if (action === 'contact') {
+      form('记录跟进 · ' + name, [{ name: 'note', label: '跟进内容（沟通结果、期望就诊时间）', placeholder: '例：已加微信，约下周二上午心内科' }], async (v) => {
+        const r = await UI.api('POST', `/api/leads/${id}/contact`, { payload: { note: v.note } });
+        done(r);
+      });
+      return;
+    }
+    if (action === 'convert') {
+      form('转为客户 · ' + name, [
+        { name: 'customerAccountId', label: '客户账号（与小程序登录账号一致，如 C03）', placeholder: 'C03' },
+        { name: 'relation', label: '与服务对象关系', type: 'select', options: ['本人', '子女', '配偶', '亲属', '其他'] },
+        { name: 'patientName', label: '就诊人姓名', value: name },
+      ], async (v) => {
+        const r = await UI.api('POST', `/api/leads/${id}/convert`, { payload: v });
+        done(r);
+      });
+      return;
+    }
+    if (action === 'discard') {
+      form('标记无效 · ' + name, [{ name: 'reason', label: '无效原因' }], async (v) => {
+        const r = await UI.api('POST', `/api/leads/${id}/discard`, { payload: { reason: v.reason } });
+        done(r);
+      });
+    }
+  }
+
+  function done(r) {
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '操作失败'); return; }
+    $('modal').classList.remove('open');
+    notice('success', `线索 ${r.body.lead.id} 已更新为「${r.body.lead.stateLabel}」${r.body.lead.data.convertedProfileId ? '，档案 ' + r.body.lead.data.convertedProfileId + ' 已建立' : ''}`);
+    load();
+  }
+
+  // 供列表行与联调脚本共用的入口
+  window.__leadAction = (action, id, name) => act(action, id, name);
+  window.__leadReload = () => load();
+
+  $('btnNew').onclick = () => form('登记线索', [
+    { name: 'name', label: '联系人姓名' },
+    { name: 'phone', label: '联系电话（11 位手机号）' },
+    { name: 'channel', label: '来源渠道', type: 'select', options: ['社区推广', '老客转介', '线上留资', '陪诊员自带', '自有'] },
+    { name: 'intent', label: '意向（科室 / 服务类型）', placeholder: '例：陪老人复查心内科' },
+    { name: 'hospital', label: '目标医院' },
+    { name: 'source', label: '登记来源', placeholder: '例：社区义诊、朋友介绍' },
+  ], async (v) => {
+    const r = await UI.api('POST', '/api/leads', { payload: v });
+    done({ ok: r.ok && !!r.body.ok, body: r.body.ok ? { lead: r.body.row } : r.body });
+  });
+
+  $('mCancel').onclick = () => $('modal').classList.remove('open');
+  $('btnSearch').onclick = () => { state.q = $('q').value.trim(); load(); };
+  $('q').onkeydown = (e) => { if (e.key === 'Enter') { state.q = $('q').value.trim(); load(); } };
+  $('btnRefresh').onclick = load;
+  $('btnRange').onclick = async () => {
+    const f = $('from').value, t = $('to').value;
+    const r = await UI.api('GET', '/api/channels' + (f ? '?from=' + f + '&to=' + (t || f) : ''));
+    if (!r.ok) { notice('error', (r.body && r.body.error) || '加载失败'); return; }
+    renderChannels(r.body);
+    notice('success', `渠道统计区间 ${r.body.range.from} ~ ${r.body.range.to}`);
+  };
+  load();
+}
+</script>
+</body>
+</html>

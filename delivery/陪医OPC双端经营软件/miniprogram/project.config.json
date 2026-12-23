@@ -1,0 +1,14 @@
+{
+  "name": "opc-peiyi-miniprogram",
+  "version": "1.0.0",
+  "description": "陪医 OPC 双端 · 小程序（陪诊员执行端 + 客户下单端）",
+  "private": true,
+  "miniprogramRoot": "./",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "minified": true
+  },
+  "appid": "touristappid",
+  "compileType": "miniprogram"
+}

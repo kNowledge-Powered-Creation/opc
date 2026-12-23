@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>陪医 OPC 管理后台 · 账目审计与对平</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+<style>
+  :root { --ink:#1b1b1b; --muted:#777; --line:#e6e6e6; --brand:#1f7a5c; --warn:#b07400; --err:#a12c2c; --ok:#1f7a5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif; color:var(--ink); background:#f5f6f5; font-size:14px; }
+  header.site { display:flex; align-items:center; gap:12px; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header.site h1 { font-size:16px; margin:0; font-weight:600; }
+  header.site .nav { display:flex; gap:14px; }
+  header.site .nav a { color:#444; text-decoration:none; font-size:13px; padding:2px 0; }
+  header.site .nav a.on { color:var(--brand); border-bottom:2px solid var(--brand); }
+  header.site .me { margin-left:auto; color:var(--muted); font-size:13px; }
+  main { padding:16px 20px 48px; display:flex; flex-direction:column; gap:16px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  h2 { font-size:14px; margin:0 0 10px; font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  h2 small { font-weight:400; color:var(--muted); }
+  h2 .sp { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; background:#fafafa; }
+  td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; border:1px solid #d6d6d6; color:#555; white-space:nowrap; }
+  .pill.OK,BALANCED { }
+  .pill.BALANCED, .pill.OK, .pill.pass { background:#e7f7ef; border-color:#a9dcbf; color:#14603f; }
+  .pill.DEFECT, .pill.fail { background:#fdeaea; border-color:#f2c4c4; color:#8e2b2b; }
+  button { font:inherit; border:1px solid #c9c9c9; background:#fff; padding:5px 10px; border-radius:6px; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  input,select { font:inherit; padding:6px 8px; border:1px solid #cfcfcf; border-radius:6px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fcfcfc; }
+  .kpi .lab { color:var(--muted); font-size:12px; }
+  .kpi .val { font-size:20px; font-variant-numeric:tabular-nums; margin-top:4px; }
+  .kpi.warn .val { color:var(--err); }
+  .kpi.ok .val { color:var(--ok); }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+  .banner { border-radius:8px; padding:10px 14px; font-size:13px; border:1px solid #a9dcbf; background:#e7f7ef; color:#14603f; }
+  .banner.bad { border-color:#f2c4c4; background:#fdeaea; color:#8e2b2b; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:1180px) { .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } .two { grid-template-columns:1fr; } }
+  a.receipt { color:var(--brand); text-decoration:none; }
+</style>
+</head>
+<body>
+<header class="site" id="nav"></header>
+<main>
+  <section>
+    <h2>账目审计与对平 <small>订单账 · 收款流水账 · 对账结果 · 经营统计 · 计入收入口径 · 会计科目，六本账逐项勾稽</small>
+      <span class="sp">
+        <span id="state" class="pill">读取中</span>
+        <button id="btnExport">导出审计清单</button>
+        <button class="primary" id="btnRun">重新审计</button>
+      </span>
+    </h2>
+    <div class="row" style="margin-bottom:10px">
+      <div><label for="fRange">覆盖期间</label>
+        <select id="fRange">
+          <option value="month">本月</option>
+          <option value="30d">近 30 天</option>
+          <option value="90d">近 90 天</option>
+          <option value="all">全部</option>
+        </select>
+      </div>
+      <div><label for="fPeriod">账期（按对账批次）</label><input id="fPeriod" placeholder="YYYY-MM，留空为全部" size="12"></div>
+      <span class="muted" id="genAt"></span>
+    </div>
+    <div id="banner" class="banner">正在装载账目…</div>
+  </section>
+
+  <section>
+    <h2>账本截面 <small>每个数字只由一类事实聚合，不做手工补记</small></h2>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <section>
+    <h2>勾稽差异 <small>每一行给两侧数字、差额与判据；差额不为 0 才列出</small></h2>
+    <table id="diffTable">
+      <thead><tr><th>勾稽组</th><th>项目</th><th class="num">借方/来源</th><th class="num">贷方/比对</th><th class="num">差额</th><th>判据</th></tr></thead>
+      <tbody><tr><td colspan="6" class="muted">装载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>账目校验 <small>六条，任一条不通过即账目未对平</small></h2>
+    <table id="checkTable">
+      <thead><tr><th>编号</th><th>项目</th><th>结果</th><th>说明</th></tr></thead>
+      <tbody><tr><td colspan="4" class="muted">装载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>科目余额表 <small>借方合计必须等于贷方合计</small></h2>
+      <table id="trialTable">
+        <thead><tr><th>编码</th><th>科目</th><th class="num">借方发生</th><th class="num">贷方发生</th><th class="num">余额</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="muted" id="trialFoot"></p>
+    </section>
+    <section>
+      <h2>经营成果 <small>与账目同源，不含手工补账</small></h2>
+      <table id="stmtTable">
+        <thead><tr><th>项目</th><th class="num">金额（元）</th><th>说明</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="muted" id="costBasis"></p>
+    </section>
+  </div>
+
+  <section>
+    <h2>勾稽全表 <small>五组勾稽的每一行都列出两侧数字，相等也列出，便于逐行签字</small></h2>
+    <table id="pairTable">
+      <thead><tr><th>组</th><th>项目</th><th class="num">左侧</th><th class="num">右侧</th><th class="num">差额</th><th>结论</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>营业收入与计价口径 <small>逐单可核：收费单、收付款记录、结算状态</small>
+      <span class="sp"><input id="fSearch" placeholder="按单号 / 客户 / 陪诊员筛选" size="22"></span>
+    </h2>
+    <table id="orderTable">
+      <thead><tr><th>单号</th><th>客户</th><th>状态</th><th class="num">应收</th><th class="num">有效收款</th><th class="num">差额</th><th>对平</th><th>凭据</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>收款流水 <small>每条流水一条凭据：渠道、时间、经办人、来源；冲正与退款不删除</small></h2>
+    <table id="receiptTable">
+      <thead><tr><th>流水号</th><th>单号</th><th class="num">金额（元）</th><th>渠道</th><th>发生时间</th><th>经办</th><th>来源</th><th>状态</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="muted" id="receiptFoot"></p>
+  </section>
+</main>
+<script src="/ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  var state = { report: null, receipts: [], orders: [], rows: [], meta: null, q: '' };
+
+  function el(id) { return document.getElementById(id); }
+  function esc(s) { return UI.esc(s); }
+  function money(cents) { return UI.yuan(cents); }
+
+  function rangeQuery() {
+    var mode = el('fRange').value;
+    var q = [];
+    var period = (el('fPeriod').value || '').trim();
+    if (period) q.push('period=' + encodeURIComponent(period));
+    if (mode === 'month') {
+      var d = new Date();
+      var from = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
+      q.push('from=' + from);
+    } else if (mode === '30d' || mode === '90d') {
+      var days = mode === '30d' ? 29 : 89;
+      var end = new Date();
+      var start = new Date(end.getTime() - days * 86400000);
+      var f = function (x) { return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+      q.push('from=' + f(start) + '&to=' + f(end));
+    }
+    return q.length ? '?' + q.join('&') : '';
+  }
+
+  function kpi(label, value, tone, hint) {
+    return '<div class="kpi ' + (tone || '') + '"><div class="lab">' + esc(label) + '</div><div class="val">' + value + '</div>' +
+      (hint ? '<div class="muted">' + esc(hint) + '</div>' : '') + '</div>';
+  }
+
+  function renderKpis(r) {
+    var b = r.books;
+    var html = '';
+    html += kpi('订单账应收', '¥' + b.ORD.receivableYuan, '', b.ORD.orders + ' 单（非取消）');
+    html += kpi('收款流水实收', '¥' + b.RCPT.paidYuan, '', b.RCPT.receipts + ' 笔有效流水，退款 ¥' + b.RCPT.refundedYuan);
+    html += kpi('对账结果', b.RECON.missing ? '未对账' : '¥' + b.RECON.paidYuan, b.RECON.missing ? 'warn' : (b.RECON.diff === 0 ? 'ok' : 'warn'), b.RECON.missing ? '尚未生成对账批次' : ('差额 ¥' + b.RECON.diffYuan));
+    html += kpi('经营统计实收', b.STAT.missing ? '—' : '¥' + b.STAT.incomeYuan, '', b.STAT.missing ? '无统计权限' : '差额 ¥' + b.STAT.diffYuan);
+    html += kpi('勾稽差异', r.differences.length, r.differences.length ? 'warn' : 'ok', r.checks.filter(function (c) { return !c.passed; }).length + ' 项校验未通过');
+    html += kpi('科目借贷差', '¥' + r.trial.diffYuan, r.trial.diff === 0 ? 'ok' : 'warn', '借方 ¥' + r.trial.debitSumYuan + ' / 贷方 ¥' + r.trial.creditSumYuan);
+    el('kpis').innerHTML = html;
+  }
+
+  function renderBanner(r) {
+    var bad = r.differences.length + r.checks.filter(function (c) { return !c.passed; }).length;
+    el('banner').className = 'banner' + (bad ? ' bad' : '');
+    el('banner').innerHTML = (bad ? '账目存在 ' + bad + ' 项待处理：' : '账目已对平：') +
+      '订单账应收与收款流水实收、对账结果、经营统计逐项相等，科目借贷平衡。' +
+      (bad ? '下列差异逐条给出两侧数字与判据，处理完刷新即可复核。' : '可以据此签字结账。');
+    el('state').className = 'pill ' + r.state;
+    el('state').textContent = r.stateLabel;
+    el('genAt').textContent = '生成于 ' + UI.fmt(r.generatedAt);
+  }
+
+  function renderDiffs(r) {
+    var tb = el('diffTable').querySelector('tbody');
+    if (!r.differences.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="muted">无差异：五组勾稽全部相等。</td></tr>';
+      return;
+    }
+    tb.innerHTML = r.differences.map(function (d) {
+      return '<tr><td>' + esc(d.key) + '</td><td>' + esc(d.label) + '</td>' +
+        '<td class="num">' + esc(d.unit === '条' ? d.left : '¥' + d.leftYuan) + '</td>' +
+        '<td class="num">' + esc(d.unit === '条' ? d.right : '¥' + d.rightYuan) + '</td>' +
+        '<td class="num">' + esc(d.unit === '条' ? d.diff : '¥' + d.diffYuan) + '</td>' +
+        '<td class="muted">' + esc(d.rule) + '</td></tr>';
+    }).join('');
+  }
+
+  function renderChecks(r) {
+    var tb = el('checkTable').querySelector('tbody');
+    tb.innerHTML = r.checks.map(function (c) {
+      return '<tr><td>' + esc(c.key) + '</td><td>' + esc(c.label) + '</td>' +
+        '<td><span class="pill ' + (c.passed ? 'pass' : 'fail') + '">' + (c.passed ? '通过' : '未通过') + '</span></td>' +
+        '<td>' + esc(c.detail) + '<div class="muted">' + esc(c.rule) + '</div></td></tr>';
+    }).join('');
+  }
+
+  function renderTrial(r) {
+    var tb = el('trialTable').querySelector('tbody');
+    tb.innerHTML = r.trial.rows.map(function (x) {
+      return '<tr><td>' + esc(x.code) + '</td><td>' + esc(x.name) + '</td>' +
+        '<td class="num">' + esc(x.debitYuan) + '</td><td class="num">' + esc(x.creditYuan) + '</td>' +
+        '<td class="num">' + esc(x.balanceYuan) + '</td></tr>';
+    }).join('');
+    el('trialFoot').textContent = '借方合计 ¥' + r.trial.debitSumYuan + ' · 贷方合计 ¥' + r.trial.creditSumYuan +
+      ' · 差额 ¥' + r.trial.diffYuan + (r.trial.diff === 0 ? '（借贷平衡）' : '（借贷不平，须核对）');
+  }
+
+  function renderStatement(r) {
+    var s = r.statement;
+    var rows = [
+      ['主营业务收入', s.revenueYuan, '不含税，按确认应收逐单计'],
+      ['应交税费（简易计税）', s.taxYuan, '逐单拆分，四舍五入到分'],
+      ['陪诊员分成成本', s.costYuan, s.costBasis.note],
+      ['经营利润', s.profitYuan, '收入 − 成本；毛利率 ' + (s.profitMargin * 100).toFixed(1) + '%'],
+      ['退款合计', s.refundedYuan, s.refundCount + ' 笔退款流水（不计收入）'],
+      ['有效收款笔数', String(s.receiptCount), '与流水账一致'],
+    ];
+    el('stmtTable').querySelector('tbody').innerHTML = rows.map(function (x) {
+      return '<tr><td>' + esc(x[0]) + '</td><td class="num">' + esc(x[1]) + '</td><td class="muted">' + esc(x[2]) + '</td></tr>';
+    }).join('');
+    el('costBasis').textContent = '成本口径：有派单成本约定的订单按约定金额计提（' + s.costBasis.agreedOrders + ' 单），其余按默认 ' +
+      (s.costBasis.defaultShareBp / 100) + '% 计提（' + s.costBasis.defaultCostOrders + ' 单）。';
+  }
+
+  function renderPairs(r) {
+    el('pairTable').querySelector('tbody').innerHTML = r.pairs.map(function (p) {
+      return '<tr><td>' + esc(p.key) + '</td><td>' + esc(p.label) + '</td>' +
+        '<td class="num">' + esc(p.unit === '条' ? p.left : '¥' + p.leftYuan) + '</td>' +
+        '<td class="num">' + esc(p.unit === '条' ? p.right : '¥' + p.rightYuan) + '</td>' +
+        '<td class="num">' + esc(p.unit === '条' ? p.diff : '¥' + p.diffYuan) + '</td>' +
+        '<td><span class="pill ' + (p.equal ? 'pass' : 'fail') + '">' + (p.equal ? '相等' : '不等') + '</span></td></tr>';
+    }).join('');
+  }
+
+  function renderOrders() {
+    var q = state.q.toLowerCase();
+    var rows = state.rows.filter(function (o) {
+      if (!q) return true;
+      return [o.orderNo, o.customerName, o.escortName].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    var tb = el('orderTable').querySelector('tbody');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="8" class="muted">没有匹配的订单。</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(function (o) {
+      return '<tr><td>' + esc(o.orderNo) + '</td><td>' + esc(o.customerName || '—') + '</td>' +
+        '<td>' + UI.pill(o.status) + '</td>' +
+        '<td class="num">' + esc('¥' + o.receivableYuan) + '</td><td class="num">' + esc('¥' + o.paidYuan) + '</td>' +
+        '<td class="num">' + esc('¥' + o.diffYuan) + '</td>' +
+        '<td><span class="pill ' + (o.ledgerState === 'BALANCED' ? 'pass' : 'fail') + '">' + esc(o.ledgerLabel) + '</span></td>' +
+        '<td class="muted">' + (o.receiptCount ? o.receiptCount + ' 笔' : '—') + '</td></tr>';
+    }).join('');
+  }
+
+  function renderReceipts() {
+    var tb = el('receiptTable').querySelector('tbody');
+    if (!state.receipts.length) {
+      tb.innerHTML = '<tr><td colspan="8" class="muted">本期没有收款流水。</td></tr>';
+      el('receiptFoot').textContent = '';
+      return;
+    }
+    tb.innerHTML = state.receipts.map(function (r) {
+      var label = r.kind === 'REFUND' ? '退款' : (r.reversed ? '已冲正' : '有效');
+      var cls = r.kind === 'REFUND' ? 'DEFECT' : (r.reversed ? 'fail' : 'pass');
+      return '<tr><td>' + esc(r.id) + '</td><td>' + esc(r.orderNo || '—') + '</td>' +
+        '<td class="num">' + esc(UI.yuan(r.amount)) + '</td><td>' + esc(r.payMethod || '—') + '</td>' +
+        '<td>' + esc(UI.fmt(r.paidAt)) + '</td><td>' + esc((r.by && r.by.uid) || '—') + '</td>' +
+        '<td>' + esc(r.source || r.kind) + '</td><td><span class="pill ' + cls + '">' + label + '</span></td></tr>';
+    }).join('');
+    var eff = state.receipts.filter(function (r) { return r.reversed !== true && r.kind !== 'REFUND'; });
+    var total = eff.reduce(function (s, r) { return s + Number(r.amount); }, 0);
+    el('receiptFoot').textContent = '共 ' + state.receipts.length + ' 条流水，其中有效收款 ' + eff.length + ' 笔、合计 ¥' + UI.yuan(total) + '。';
+  }
+
+  function loadOrders() {
+    return UI.api('GET', '/api/settlement/orders?ledger=ALL').then(function (res) {
+      if (!res.ok) return;
+      state.rows = res.body.rows || [];
+      renderOrders();
+    });
+  }
+
+  function loadReceipts(period) {
+    var period2 = period || '';
+    return UI.api('GET', '/api/settlement/overview' + (period2 ? '?period=' + encodeURIComponent(period2) : '')).then(function (res) {
+      if (!res.ok) return;
+      state.receipts = (res.body.timeline || []).filter(function (x) { return x.kind !== 'reconcile' && x.receiptId; })
+        .map(function (x) { return { id: x.receiptId, orderNo: x.orderNo, amount: Math.abs(x.amount), payMethod: x.payMethod, paidAt: x.at, by: { uid: x.source === 'wxpay' ? 'wxpay' : 'opc' }, source: x.source, kind: x.kind === 'refund' ? 'REFUND' : 'RECEIPT', reversed: x.kind === 'reversed' }; });
+      renderReceipts();
+    });
+  }
+
+  function run() {
+    var qs = rangeQuery();
+    return UI.api('GET', '/api/audit/ledger' + qs).then(function (res) {
+      if (!res.ok) {
+        el('banner').className = 'banner bad';
+        el('banner').textContent = '账目读取失败：' + ((res.body && res.body.error) || res.status);
+        return;
+      }
+      state.report = res.body;
+      renderBanner(res.body);
+      renderKpis(res.body);
+      renderDiffs(res.body);
+      renderChecks(res.body);
+      renderTrial(res.body);
+      renderStatement(res.body);
+      renderPairs(res.body);
+      var p = (el('fPeriod').value || '').trim();
+      return Promise.all([loadOrders(), loadReceipts(p)]);
+    });
+  }
+
+  function bind() {
+    el('btnRun').onclick = function () { run(); };
+    el('fRange').onchange = function () { run(); };
+    el('fPeriod').onchange = function () { run(); };
+    el('fSearch').oninput = function () { state.q = el('fSearch').value || ''; renderOrders(); };
+    el('btnExport').onclick = function () {
+      var p = (el('fPeriod').value || '').trim();
+      var url = '/api/audit/export.csv' + (p ? '?period=' + encodeURIComponent(p) : '');
+      UI.api('GET', url.replace(/^\/api/, '/api')).then(function (res) {
+        // 直接在浏览器下载：带令牌另开页会丢请求头，这里用 fetch + blob 保持鉴权
+        return fetch(url, { headers: { Authorization: 'Bearer ' + UI.token() } });
+      }).then(function (r) {
+        if (!r.ok) throw new Error('导出失败 HTTP ' + r.status);
+        return r.blob();
+      }).then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ledger_audit_' + (p || 'all') + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      }).catch(function (e) {
+        el('banner').className = 'banner bad';
+        el('banner').textContent = e.message;
+      });
+    };
+  }
+
+  function boot() {
+    if (!UI.requireLogin()) return;
+    UI.renderNav(el('nav'), 'ledger');
+    bind();
+    run();
+  }
+
+  globalThis.__audit = { boot: boot, run: run, state: state, renderKpis: renderKpis, renderChecks: renderChecks, renderTrial: renderTrial, renderStatement: renderStatement, renderPairs: renderPairs, renderDiffs: renderDiffs };
+  boot();
+})();
+</script>
+</body>
+</html>
